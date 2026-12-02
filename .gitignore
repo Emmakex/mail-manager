@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+config.local.json
+secrets/
+*.pem
+*.key
+*.sqlite*
+*.log

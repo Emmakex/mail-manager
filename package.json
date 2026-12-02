@@ -1,0 +1,28 @@
+{
+  "name": "mail-manager",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/index.ts",
+    "test": "node --test test/*.test.ts",
+    "check": "tsc --noEmit",
+    "start:http": "node src/http.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.0.0",
+    "imapflow": "^1.0.0",
+    "nodemailer": "10.6.3",
+    "zod": "^4.0.0",
+    "@modelcontextprotocol/node": "^2.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/nodemailer": "^7.0.0",
+    "typescript": "^5.9.0"
+  }
+}

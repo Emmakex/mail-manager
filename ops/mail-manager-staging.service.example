@@ -1,0 +1,38 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+# TEMPLATE ONLY — do not install until host preflight, dependency and owner gates pass.
+[Unit]
+Description=Mail Manager private MCP staging
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mail-manager
+Group=mail-manager
+WorkingDirectory=/opt/mail-manager
+Environment=NODE_ENV=production
+Environment=MAIL_MANAGER_HTTP_PORT=18765
+Environment=MAIL_MANAGER_CONFIG=/etc/mail-manager/mailboxes.json
+EnvironmentFile=/etc/mail-manager/staging.env
+ExecStart=/usr/bin/node /opt/mail-manager/src/http.ts
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+TasksMax=64
+MemoryMax=256M
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=multi-user.target
