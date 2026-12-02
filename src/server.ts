@@ -26,10 +26,10 @@ function openOutbox(){
   return new Outbox(process.env.MAIL_MANAGER_OUTBOX);
 }
 const failure=()=>({...reply({error:'Outbox operation unavailable, blocked or requires owner review'}),isError:true});
-export function createServer() {
-  const server=new McpServer({name:'mail-manager',version:'0.3.0'});
+export function createServer(profile:'local'|'remote'='local') {
+  const server=new McpServer({name:'mail-manager',version:'0.3.1'});
   server.registerTool('mail_list_groups',{description:'List mailbox groups and local configuration readiness. No addresses or secrets returned.',inputSchema:z.strictObject({}),annotations:{readOnlyHint:true}},async()=>reply(listGroups(config)));
-  server.registerTool('mail_probe',{description:'Test authenticated TLS IMAP access to INBOX in read-only mode and SMTP authentication. Does not send or modify messages.',inputSchema:z.strictObject({brand:z.enum(['emmake','escenora','gslhub','eduardoyauriluna','fliparas','iaempleado','kairoseth'])}),annotations:{readOnlyHint:true}},async({brand})=>{
+  if(profile==='local')server.registerTool('mail_probe',{description:'Test authenticated TLS IMAP access to INBOX in read-only mode and SMTP authentication. Does not send or modify messages.',inputSchema:z.strictObject({brand:z.enum(['emmake','escenora','gslhub','eduardoyauriluna','fliparas','iaempleado','kairoseth'])}),annotations:{readOnlyHint:true}},async({brand})=>{
     if(resolveBrand(brand)==='emmake') return reply({group:'emmake',transport:'external-gmail',status:'Use the existing authorized Gmail connection; no local credentials or probe.'});
     try {
       const account=selectMailbox(config,brand);
@@ -50,7 +50,7 @@ export function createServer() {
     let box:Outbox|undefined;
     try{box=openOutbox();return reply(box.receipt(id));}catch{return failure();}finally{box?.close();}
   });
-  server.registerTool('mail_send_approved',{description:'Submit exactly one owner-approved immutable draft. Requires independent root approval and enabled sending. Do not retry after an uncertain result.',inputSchema:z.strictObject({id:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}},async({id,digest})=>{
+  if(profile==='local')server.registerTool('mail_send_approved',{description:'Submit exactly one owner-approved immutable draft. Requires independent root approval and enabled sending. Do not retry after an uncertain result.',inputSchema:z.strictObject({id:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}},async({id,digest})=>{
     let box:Outbox|undefined;
     try{
       if(process.env.MAIL_MANAGER_SEND_ENABLED!=='true')return failure();
