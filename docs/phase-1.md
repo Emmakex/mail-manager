@@ -10,13 +10,13 @@ Local stdio MCP prototype. Two tools: mail_list_groups and mail_probe. No HTTP e
 
 Install Node.js 24. Review dependencies and licenses, resolve and commit the lockfile after successful CI; ranges are provisional until that step. Run npm install --ignore-scripts, npm run check, npm test. Copy config.example.json outside the repository to an owner-only file (mode 0600). Replace synthetic values with the actual provider settings and mailbox address privately. Configure each password through a secret manager or protected environment file on the host. Do not share passwords in chat, arguments, repository, Sheets, or logs.
 
-Hostinger Email typically uses IMAP 993, SMTP 465 (implicit TLS) or 587 (required STARTTLS), but confirm provider settings and actual mailbox entitlement first. Emmake may use Google Workspace; do not assume Hostinger or reuse a Gmail alias as login. OAuth or app-password requirements must be verified separately. Set MAIL_MANAGER_CONFIG to the protected file path. Start with npm start from a trusted local MCP client.
+Hostinger Email typically uses IMAP 993, SMTP 465 (implicit TLS) or 587 (required STARTTLS), but confirm provider settings and actual mailbox entitlement first. Emmake, Escenora, GSLHub and Eduardo Yauri Luna are routed to the already-connected Gmail account in the operator's ChatGPT environment. Mail Manager reports that route as external; it cannot access or export the Gmail connector's credentials. Only Fliparas, IA Empleado and Kairoseth are configured for local IMAP/SMTP. No silent fallback. Set MAIL_MANAGER_CONFIG to the protected file path. Start with npm start from a trusted local MCP client.
 
 List groups before testing one authorized mailbox at a time. mail_probe authenticates to both providers and opens INBOX read-only; it does not fetch message bodies or send mail. SMTP verify alone does not establish deliverability, verified From address or SPF/DKIM/DMARC. No fallback for unavailable dedicated groups. Voice assistants are excluded pending routing approval.
 
 ## Acceptance
 
-- CI install, typecheck, unit tests (synthetic only).
+- Initial CI run 46955823384, source head 0d141c7460a895f9df674d73c6ddff55709096a9: install, typecheck, 8/8 configuration tests passed. This is historical evidence; rerun for the updated Gmail routing.
 - Pin lockfile and dependency/license review before deployment.
 - Confirm TLS and actual authorized mailbox connection using an isolated service identity.
 - Add authenticated remote MCP transport, scoped permissions and audit logs before any remote exposure.
