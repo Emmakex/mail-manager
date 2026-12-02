@@ -1,0 +1,41 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+# Install only after CI, owner review, and bridge/network preflight.
+[Unit]
+Description=Mail Manager restricted private plugin ingress
+After=network-online.target docker.service mail-manager-staging.service
+Requires=mail-manager-staging.service
+
+[Service]
+Type=simple
+User=mail-manager
+Group=mail-manager
+WorkingDirectory=/opt/mail-manager
+Environment=NODE_ENV=production
+Environment=MAIL_MANAGER_CONFIG=/etc/mail-manager/mailboxes.json
+EnvironmentFile=/etc/mail-manager/staging.env
+EnvironmentFile=/etc/mail-manager/remote.env
+Environment=MAIL_MANAGER_OUTBOX=/var/lib/mail-manager/outbox.sqlite
+ExecStart=/usr/bin/node /opt/mail-manager/src/remote-http.ts
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/var/lib/mail-manager
+InaccessiblePaths=/etc/mail-manager/approvals
+TasksMax=64
+MemoryMax=256M
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=multi-user.target
