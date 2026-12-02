@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-SHEET_ID = "1tXgbg3rotbYc4CmLkjFwdZaMhyWjITVFoLj3uMTVRzw"
+
 TAB = "'Gateway correo'"
 HEADERS = ["ID solicitud", "Operación", "Marca", "Estado",
            "Resultado (sin contenido de correos)", "Fecha UTC"]
@@ -118,9 +118,12 @@ def main():
         raise ValueError("Unexpected Google credential")
     creds = service_account.Credentials.from_service_account_info(info, scopes=[SCOPE])
     token = os.environ["MAIL_MANAGER_REMOTE_TOKEN"]
+    sheet_id = os.environ["MAIL_CRM_SPREADSHEET_ID"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", sheet_id):
+        raise ValueError("Invalid spreadsheet identifier")
     with AuthorizedSession(creds) as session:
         def request(method, cells, **kwargs):
-            endpoint = "https://sheets.googleapis.com/v4/spreadsheets/" + SHEET_ID + "/values/" + quote(TAB + "!" + cells, safe="")
+            endpoint = "https://sheets.googleapis.com/v4/spreadsheets/" + sheet_id + "/values/" + quote(TAB + "!" + cells, safe="")
             response = session.request(method, endpoint, timeout=(5, 20), allow_redirects=False, **kwargs)
             if response.status_code != 200:
                 raise ValueError("Sheets API rejected request")
