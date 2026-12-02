@@ -20,7 +20,7 @@ export function makeHttpServer(token:string,port:number) {
     const reject=(status:number)=>{res.statusCode=status;res.end();};
     if(!hosts.has(req.headers.host??'')||req.headers.origin!==undefined) return reject(403);
     if(req.url==='/health'&&req.method==='GET'){
-      res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({ok:true,sendingEnabled:false}));
+      res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({ok:true,sendingEnabled:process.env.MAIL_MANAGER_SEND_ENABLED==='true'&&process.env.MAIL_MANAGER_OUTBOX==='/var/lib/mail-manager/outbox.sqlite'}));
     }
     if(req.url!=='/mcp') return reject(404);
     const auth=req.headers.authorization;
