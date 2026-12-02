@@ -4,7 +4,7 @@ Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 
 ## Scope and status
 
-Local stdio MCP prototype. Two tools: mail_list_groups and mail_probe. No HTTP endpoint, inbox message content, deletion, flag mutation, sendMail, automatic outreach, CRM writes or deployment. Local process access is the trust boundary; do not expose this process to untrusted users or a public bridge. A remote MCP with authentication is a separate gate.
+Local stdio MCP prototype plus private authenticated loopback HTTP staging (see remote-staging.md). Two tools: mail_list_groups and mail_probe. No public endpoint, inbox message content, deletion, flag mutation, sendMail, automatic outreach, CRM writes or deployment. Local process access is the trust boundary; do not expose this process to untrusted users or a public bridge. Public remote MCP with OAuth authentication is a separate gate.
 
 ## Setup on an authorized private machine
 
