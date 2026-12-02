@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync,rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Outbox,draftSchema,checkApproval,executeApproved } from '../src/outbox.ts';
 const input={brand:'kairoseth' as const,leadId:'LEAD-9999',to:'recipient@example.invalid',subject:'Internal synthetic fixture',body:'Test only.',basis:'Explicit test invitation',evidenceUrl:'https://example.invalid/invite'};
 const from='sender@example.invalid';
@@ -48,4 +51,25 @@ test('approval binds exact ID, digest and expiration',()=>{
     assert.throws(()=>checkApproval(a,d.id,d.digest,2000));
     assert.throws(()=>checkApproval({...a,expiresAt:now+86400001},d.id,d.digest,now));
   }finally{box.close();}
+});
+
+test('recipient and lead reservation survives restart and blocks cross-brand duplicates',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'mail-manager-outbox-'));
+  const path=join(dir,'outbox.sqlite');
+  try{
+    let first=new Outbox(path);
+    let id:string,hash:string;
+    try{
+      const d=first.prepare(input,from);id=d.id;hash=d.digest;
+      first.claim(id,hash);
+    }finally{first.close();}
+    const second=new Outbox(path);
+    try{
+      assert.equal(second.receipt(id!).status,'sending');
+      assert.throws(()=>second.claim(id!,hash!));
+      assert.throws(()=>second.prepare({...input,brand:'fliparas',leadId:'LEAD-9998',to:'RECIPIENT@example.invalid'},from));
+      assert.throws(()=>second.prepare({...input,brand:'iaempleado',to:'different@example.invalid'},from));
+      assert.equal(second.prepare({...input,brand:'iaempleado',leadId:'LEAD-9997',to:'different@example.invalid'},from).status,'prepared');
+    }finally{second.close();}
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });
