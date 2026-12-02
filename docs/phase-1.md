@@ -1,0 +1,25 @@
+# Phase 1 — private mailbox connectivity foundation
+
+Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+
+## Scope and status
+
+Local stdio MCP prototype. Two tools: mail_list_groups and mail_probe. No HTTP endpoint, inbox message content, deletion, flag mutation, sendMail, automatic outreach, CRM writes or deployment. Local process access is the trust boundary; do not expose this process to untrusted users or a public bridge. A remote MCP with authentication is a separate gate.
+
+## Setup on an authorized private machine
+
+Install Node.js 24. Review dependencies and licenses, resolve and commit the lockfile after successful CI; ranges are provisional until that step. Run npm install --ignore-scripts, npm run check, npm test. Copy config.example.json outside the repository to an owner-only file (mode 0600). Replace synthetic values with the actual provider settings and mailbox address privately. Configure each password through a secret manager or protected environment file on the host. Do not share passwords in chat, arguments, repository, Sheets, or logs.
+
+Hostinger Email typically uses IMAP 993, SMTP 465 (implicit TLS) or 587 (required STARTTLS), but confirm provider settings and actual mailbox entitlement first. Emmake may use Google Workspace; do not assume Hostinger or reuse a Gmail alias as login. OAuth or app-password requirements must be verified separately. Set MAIL_MANAGER_CONFIG to the protected file path. Start with npm start from a trusted local MCP client.
+
+List groups before testing one authorized mailbox at a time. mail_probe authenticates to both providers and opens INBOX read-only; it does not fetch message bodies or send mail. SMTP verify alone does not establish deliverability, verified From address or SPF/DKIM/DMARC. No fallback for unavailable dedicated groups. Voice assistants are excluded pending routing approval.
+
+## Acceptance
+
+- CI install, typecheck, unit tests (synthetic only).
+- Pin lockfile and dependency/license review before deployment.
+- Confirm TLS and actual authorized mailbox connection using an isolated service identity.
+- Add authenticated remote MCP transport, scoped permissions and audit logs before any remote exposure.
+- Later: separate draft approval and exactly-once execution policy with persistent receipt, manual reconciliation on ambiguous SMTP outcome, suppression rules and CRM integration.
+
+No production credentials or personal information in public source. No deployment until the owner authorizes it.
