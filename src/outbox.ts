@@ -16,8 +16,9 @@ export const draftSchema=z.strictObject({
 export type DraftInput=z.infer<typeof draftSchema>;
 export type Draft=DraftInput&{id:string;from:string;digest:string;createdAt:number};
 type Status='prepared'|'sending'|'accepted'|'uncertain';
-type Row={id:string;brand:string;lead_id:string;payload:string;digest:string;status:Status;message_id:string|null;updated_at:number};
+type Row={id:string;brand:string;lead_id:string;recipient_key:string;payload:string;digest:string;status:Status;message_id:string|null;updated_at:number};
 export const digest=(payload:unknown)=>createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+export const recipientKey=(address:string)=>z.email().parse(address).toLowerCase();
 export function makeDraft(input:DraftInput,from:string,now=Date.now()):Draft{
   const validated=draftSchema.parse(input);
   const payload={...validated,from:z.email().parse(from)};
@@ -27,14 +28,14 @@ export function validateDraft(row:Row):Draft{
   const d=JSON.parse(row.payload) as Draft;
   const {id,digest:hash,createdAt,...payload}=d;
   const validated={...draftSchema.parse(Object.fromEntries(Object.entries(payload).filter(([k])=>k!=='from'))),from:z.email().parse(payload.from)};
-  if(id!==row.id||d.brand!==row.brand||d.leadId!==row.lead_id||hash!==row.digest||digest(validated)!==hash||!Number.isSafeInteger(createdAt))throw Error('Draft integrity failure');
+  if(id!==row.id||d.brand!==row.brand||d.leadId!==row.lead_id||recipientKey(d.to)!==row.recipient_key||hash!==row.digest||digest(validated)!==hash||!Number.isSafeInteger(createdAt))throw Error('Draft integrity failure');
   return d;
 }
 export class Outbox{
   db:DatabaseSync;
   constructor(path:string){
     this.db=new DatabaseSync(path);
-    this.db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY,brand TEXT NOT NULL,lead_id TEXT NOT NULL,payload TEXT NOT NULL,digest TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('prepared','sending','accepted','uncertain')),message_id TEXT,updated_at INTEGER NOT NULL,UNIQUE(brand,lead_id));");
+    this.db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY,brand TEXT NOT NULL,lead_id TEXT NOT NULL UNIQUE,recipient_key TEXT NOT NULL UNIQUE,payload TEXT NOT NULL,digest TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('prepared','sending','accepted','uncertain')),message_id TEXT,updated_at INTEGER NOT NULL,UNIQUE(brand,lead_id));");
   }
   close(){this.db.close();}
   row(id:string):Row{
@@ -44,9 +45,9 @@ export class Outbox{
   }
   prepare(input:DraftInput,from:string){
     const d=makeDraft(input,from);
-    this.db.prepare("INSERT INTO drafts(id,brand,lead_id,payload,digest,status,updated_at) VALUES(?,?,?,?,?,'prepared',?) ON CONFLICT(brand,lead_id) DO NOTHING").run(d.id,d.brand,d.leadId,JSON.stringify(d),d.digest,d.createdAt);
+    this.db.prepare("INSERT INTO drafts(id,brand,lead_id,recipient_key,payload,digest,status,updated_at) VALUES(?,?,?,?,?,?,'prepared',?) ON CONFLICT DO NOTHING").run(d.id,d.brand,d.leadId,recipientKey(d.to),JSON.stringify(d),d.digest,d.createdAt);
     const row=this.db.prepare('SELECT * FROM drafts WHERE brand=? AND lead_id=?').get(d.brand,d.leadId) as Row;
-    if(row.digest!==d.digest)throw Error('Lead already has a different draft; owner review required');
+    if(!row||row.digest!==d.digest)throw Error('Lead or recipient already reserved; owner review required');
     const saved=validateDraft(row);
     return {id:saved.id,digest:saved.digest,brand:saved.brand,leadId:saved.leadId,status:row.status,createdAt:saved.createdAt};
   }
