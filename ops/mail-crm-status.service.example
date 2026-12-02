@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+[Unit]
+Description=Read-only Mail Manager CRM bridge (one-shot)
+Wants=network-online.target
+After=network-online.target mail-manager-remote.service
+
+[Service]
+Type=oneshot
+User=mail-crm
+Group=mail-crm
+WorkingDirectory=/opt/mail-crm
+EnvironmentFile=/etc/mail-manager/remote.env
+EnvironmentFile=/etc/mail-crm/bridge.env
+LoadCredential=google.json:/etc/mail-crm/google.json
+ExecStart=/usr/bin/python3 /opt/mail-crm/bridge/crm_status.py
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+UMask=0077
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=128M
+TasksMax=32
+TimeoutStartSec=180
