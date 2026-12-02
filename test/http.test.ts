@@ -60,8 +60,12 @@ test('restricted remote profile rejects missing keys and never exposes SMTP or a
     const blocked=await fetch(url+'/mcp',{method:'POST',headers:{...headers,'mcp-protocol-version':'2025-03-26'},body:JSON.stringify({jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'mail_send_approved',arguments:{id:'00000000-0000-4000-8000-000000000000',digest:'0'.repeat(64)}}})});
     assert.match(await blocked.text(),/error|isError/i);
   }finally{server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve()));}
-  const denied=makeHttpServer(token,port,{host:'127.0.0.1',peer:'127.0.0.2'}).listen(port,'127.0.0.1');
+  const reservation2=createServer().listen(0,'127.0.0.1');
+  await once(reservation2,'listening');
+  const deniedPort=(reservation2.address() as AddressInfo).port;
+  await new Promise<void>((resolve,reject)=>reservation2.close(err=>err?reject(err):resolve()));
+  const denied=makeHttpServer(token,deniedPort,{host:'127.0.0.1',peer:'127.0.0.2'}).listen(deniedPort,'127.0.0.1');
   await once(denied,'listening');
-  try{assert.equal((await fetch(url+'/mcp',{headers:{authorization:'Bearer '+token,'x-forwarded-for':'127.0.0.2'}})).status,403);}
+  try{assert.equal((await fetch('http://127.0.0.1:'+deniedPort+'/mcp',{headers:{authorization:'Bearer '+token,'x-forwarded-for':'127.0.0.2',connection:'close'}})).status,403);}
   finally{denied.closeAllConnections();await new Promise<void>((resolve,reject)=>denied.close(err=>err?reject(err):resolve()));}
 });
