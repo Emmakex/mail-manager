@@ -4,6 +4,8 @@ import * as z from 'zod/v4';
 
 export const groups = ['emmake','fliparas','iaempleado','kairoseth'] as const;
 export type Group = typeof groups[number];
+export const dedicatedGroups = ['fliparas','iaempleado','kairoseth'] as const;
+export type DedicatedGroup = typeof dedicatedGroups[number];
 export const routing = Object.freeze({
   emmake:'emmake', escenora:'emmake', gslhub:'emmake', eduardoyauriluna:'emmake',
   fliparas:'fliparas', iaempleado:'iaempleado', kairoseth:'kairoseth'
@@ -20,7 +22,7 @@ const mailboxSchema = z.strictObject({
   imapHost: hostname, imapPort: z.literal(993),
   smtpHost: hostname, smtpPort: z.union([z.literal(465),z.literal(587)])
 });
-const configSchema = z.strictObject({mailboxes:z.partialRecord(z.enum(groups), mailboxSchema)});
+const configSchema = z.strictObject({mailboxes:z.partialRecord(z.enum(dedicatedGroups), mailboxSchema)});
 export type Config = z.infer<typeof configSchema>;
 export type Mailbox = z.infer<typeof mailboxSchema>;
 export function parseConfig(raw: unknown): Config {
@@ -43,6 +45,7 @@ export function loadConfig(path: string | undefined): Config {
 }
 export function selectMailbox(config: Config, brand: string, env: NodeJS.ProcessEnv=process.env) {
   const group=resolveBrand(brand);
+  if (group === 'emmake') throw new Error('Use external Gmail connection for Emmake');
   const mailbox=config.mailboxes[group];
   if (!mailbox) throw new Error('Mailbox not configured');
   const password=env[mailbox.passwordEnv];
@@ -50,7 +53,12 @@ export function selectMailbox(config: Config, brand: string, env: NodeJS.Process
   return {group,mailbox,password};
 }
 export function listGroups(config: Config, env: NodeJS.ProcessEnv=process.env) {
-  return groups.map(group=>({group,configured:!!config.mailboxes[group],
-    credentialAvailable:!!(config.mailboxes[group] && env[config.mailboxes[group]!.passwordEnv]),
-    brands:Object.keys(routing).filter(b=>resolveBrand(b)===group)}));
+  return groups.map(group=>{
+    const mailbox=group==='emmake' ? undefined : config.mailboxes[group];
+    return {group,transport:group==='emmake' ? 'external-gmail' : 'imap-smtp',
+      configured:!!mailbox,credentialAvailable:!!(mailbox && env[mailbox.passwordEnv]),
+      status:group==='emmake' ? 'external-connection-not-checked-here' :
+        mailbox && env[mailbox.passwordEnv] ? 'ready-for-probe' : 'not-configured',
+      brands:Object.keys(routing).filter(b=>resolveBrand(b)===group)};
+  });
 }
