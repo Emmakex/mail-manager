@@ -1,0 +1,12 @@
+{
+  "mailboxes": {
+    "fliparas": {
+      "address": "sales@example.invalid",
+      "passwordEnv": "MAIL_MANAGER_FLIPARAS_PASSWORD",
+      "imapHost": "imap.example.invalid",
+      "imapPort": 993,
+      "smtpHost": "smtp.example.invalid",
+      "smtpPort": 465
+    }
+  }
+}
