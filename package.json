@@ -16,7 +16,7 @@
   "dependencies": {
     "@modelcontextprotocol/server": "^2.0.0",
     "imapflow": "^1.0.0",
-    "nodemailer": "^9.0.0",
+    "nodemailer": "10.6.3",
     "zod": "^4.0.0",
     "@modelcontextprotocol/node": "^2.0.0"
   },
