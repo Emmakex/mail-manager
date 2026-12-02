@@ -23,5 +23,7 @@ jobs:
       - run: bash -n ops/preflight.sh
       - run: npm run check
       - run: npm test
+      - name: CRM bridge offline unit tests
+        run: python3 -m unittest discover -s bridge -p 'test_*.py'
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=high
