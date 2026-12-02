@@ -29,7 +29,7 @@ test('HTTP auth, origin and route checks; list tools through authorized MCP',asy
     assert.equal(init.status,200); await init.text();
     const listed=await fetch(url+'/mcp',{method:'POST',headers:{...headers,'mcp-protocol-version':'2025-03-26'},body:JSON.stringify({jsonrpc:'2.0',id:2,method:'tools/list',params:{}})});
     assert.equal(listed.status,200);const body=await listed.text();
-    assert.match(body,/mail_list_groups/);assert.match(body,/mail_probe/);assert.match(body,/mail_list_messages/);assert.match(body,/mail_read_message/);assert.doesNotMatch(body,/mail_send/);
+    assert.match(body,/mail_list_groups/);assert.match(body,/mail_probe/);assert.match(body,/mail_list_messages/);assert.match(body,/mail_read_message/);assert.match(body,/mail_prepare_draft/);assert.match(body,/mail_get_receipt/);assert.match(body,/mail_send_approved/);assert.doesNotMatch(body,/mail_approve_draft/);
     const rejected=await fetch(url+'/mcp',{method:'POST',headers:{...headers,'mcp-protocol-version':'2025-03-26'},body:JSON.stringify({jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'mail_list_messages',arguments:{brand:'fliparas',limit:21}}})});
     const rejectedBody=await rejected.text();assert.match(rejectedBody,/error|isError/i);
   } finally {server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve()));}
