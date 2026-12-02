@@ -1,0 +1,7 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+# Install only after CI and explicit staging approval.
+[Service]
+StateDirectory=mail-manager
+StateDirectoryMode=0700
+Environment=MAIL_MANAGER_OUTBOX=/var/lib/mail-manager/outbox.sqlite
+Environment=MAIL_MANAGER_SEND_ENABLED=false
