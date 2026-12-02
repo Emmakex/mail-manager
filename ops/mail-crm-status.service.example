@@ -10,6 +10,7 @@ User=mail-crm
 Group=mail-crm
 WorkingDirectory=/opt/mail-crm
 EnvironmentFile=/etc/mail-manager/remote.env
+EnvironmentFile=/etc/mail-crm/bridge.env
 LoadCredential=google.json:/etc/mail-crm/google.json
 ExecStart=/usr/bin/python3 /opt/mail-crm/bridge/crm_status.py
 NoNewPrivileges=true
