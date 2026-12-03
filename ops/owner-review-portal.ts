@@ -38,7 +38,7 @@ function main(){
  const server=ownerPortal({origin,login,sessions,catalog,adapter});
  server.on('error',()=>{console.error('Private portal listener failed');process.exitCode=1;outbox.close();});
  // Fixed loopback endpoint. Never bind this listener to a public interface.
- server.listen(18766,'127.0.0.1',()=>console.log('Private owner portal listening on loopback; no SMTP capability.'));
+ server.listen(18866,'127.0.0.1',()=>console.log('Private owner portal listening on loopback; no SMTP capability.'));
  for(const signal of ['SIGTERM','SIGINT'] as const)process.once(signal,()=>{server.close(()=>outbox.close());});
 }
 try{main();}catch{console.error('Private portal configuration invalid; no service enabled.');process.exitCode=1;}
