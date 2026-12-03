@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
-"""One-shot Google Sheets bridge. Read-only mailbox metadata, no bodies or sending."""
+"""Read-only CRM bridge. Selected plain text analyzed locally; never exported."""
 import json
 import os
 import re
@@ -22,6 +22,38 @@ INBOX_LIMIT = 10
 def row6(row):
     return (list(row) + [""] * 6)[:6]
 
+def valid_uid(uid):
+    return type(uid) is int and 1 <= uid <= 4294967295
+
+def selection(raw):
+    if not isinstance(raw, str) or len(raw) > 250:
+        raise ValueError("Invalid selection")
+    ref = json.loads(raw)
+    if not isinstance(ref, dict) or set(ref) != {"listing", "uid"}:
+        raise ValueError("Invalid selection")
+    if not isinstance(ref["listing"], str) or not re.fullmatch(r"MM-[0-9]{8}-[0-9]{4,8}", ref["listing"]) or not valid_uid(ref["uid"]):
+        raise ValueError("Invalid selection")
+    return ref
+
+def resolve_selection(rows, job):
+    ref = selection(job[4])
+    matches = [row6(row) for row in rows[1:] if row and row[0] == ref["listing"]]
+    if len(matches) != 1:
+        raise ValueError("Listing not unique")
+    source = matches[0]
+    if source[1:4] != ["mail_list_messages", job[2], "Completado"]:
+        raise ValueError("Listing not completed for same brand")
+    data = json.loads(source[4])
+    if not isinstance(data, dict) or data.get("marca") != job[2] or data.get("carpeta") != "INBOX" or data.get("datos_no_confiables") is not True:
+        raise ValueError("Invalid listing")
+    validity = data.get("uidValidity")
+    messages = data.get("mensajes")
+    if not isinstance(validity, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", validity):
+        raise ValueError("Invalid UIDVALIDITY")
+    if not isinstance(messages, list) or len(messages) > INBOX_LIMIT or sum(isinstance(m, dict) and valid_uid(m.get("uid")) and m["uid"] == ref["uid"] for m in messages) != 1:
+        raise ValueError("UID absent from listing")
+    return ref, validity
+
 def pending_jobs(rows):
     if not rows or rows[0] != HEADERS:
         raise ValueError("Unexpected queue schema")
@@ -32,7 +64,7 @@ def pending_jobs(rows):
         if (isinstance(ident, str) and re.fullmatch(r"MM-[0-9]{8}-[0-9]{4,8}", ident)
             and counts[ident] == 1 and status == "Pendiente"
             and ((op == "mail_list_groups" and brand == "todas")
-                 or (op == "mail_list_messages" and isinstance(brand, str) and brand in DEDICATED))):
+                 or (op in ("mail_list_messages", "mail_read_message") and isinstance(brand, str) and brand in DEDICATED))):
             yield number, job
 
 def summarize_groups(data):
@@ -103,9 +135,43 @@ def summarize_inbox(payload, brand):
                        "consultados": len(result), "datos_no_confiables": True,
                        "mensajes": result}, ensure_ascii=False, separators=(",", ":"))
 
-def process_queue(read, write, status_check, inbox_check=None):
+SIGNALS = {
+    "presupuesto_precio": r"\b(presupuesto|cotizaci[oó]n|tarifas?|precios?|quote|pricing|budget)\b",
+    "reunion_demo": r"\b(reuni[oó]n|demo|demostraci[oó]n|videollamada|meeting|call)\b",
+    "propuesta_colaboracion": r"\b(propuesta|colaboraci[oó]n|proyecto|proposal|partnership|project)\b",
+    "baja_no_contactar": r"\b(baja|unsubscribe|no contactar|no me contact|do not contact|stop emailing)\b",
+}
+
+def summarize_selected(payload, brand, ref, validity):
+    if not isinstance(payload, dict) or payload.get("group") != brand:
+        raise ValueError("Unexpected group")
+    data = payload.get("data")
+    if not isinstance(data, dict) or data.get("found") is not True or data.get("folder") != "INBOX" or data.get("untrustedContent") is not True:
+        raise ValueError("Message unavailable")
+    if not valid_uid(data.get("uid")) or data["uid"] != ref["uid"] or data.get("uidValidity") != validity:
+        raise ValueError("Message identity mismatch")
+    text = data.get("text")
+    subject = data.get("subject")
+    if text is not None and not isinstance(text, str):
+        raise ValueError("Invalid text")
+    if not isinstance(subject, str):
+        raise ValueError("Invalid subject")
+    if isinstance(text, str) and len(text) > 32768:
+        raise ValueError("Text limit exceeded")
+    # Only fixed boolean indicators leave the VPS. No original text or subject.
+    signals = {name: bool(re.search(pattern, text, re.IGNORECASE)) if text else False
+               for name, pattern in SIGNALS.items()}
+    return json.dumps({"marca": brand, "listado": ref["listing"], "uid": ref["uid"],
+                       "uidValidity": validity, "texto_disponible": bool(text and text.strip()),
+                       "posiblemente_truncado": data.get("possiblyTruncated") is True,
+                       "asunto_prueba_interna": subject == "MM-READ-TEST-20261202-01",
+                       "indicios_lexicos": signals, "requiere_revision": True,
+                       "datos_no_confiables": True}, separators=(",", ":"), ensure_ascii=False)
+
+def process_queue(read, write, status_check, inbox_check=None, selected_check=None):
     # One request per invocation bounds IMAP work and preserves timer fairness.
-    jobs = list(pending_jobs(read("A1:F200")))[:1]
+    rows = read("A1:F200")
+    jobs = list(pending_jobs(rows))[:1]
     count = 0
     for number, job in jobs:
         try:
@@ -113,6 +179,9 @@ def process_queue(read, write, status_check, inbox_check=None):
                 result = summarize_groups(status_check())
             elif job[1] == "mail_list_messages" and inbox_check is not None:
                 result = summarize_inbox(inbox_check(job[2]), job[2])
+            elif job[1] == "mail_read_message" and selected_check is not None:
+                ref, validity = resolve_selection(rows, job)
+                result = summarize_selected(selected_check(job[2], ref["uid"], validity), job[2], ref, validity)
             else:
                 raise ValueError("Unsupported operation")
             status = "Completado"
@@ -131,7 +200,11 @@ def call_readonly(token, operation, args):
     if not ((operation == "mail_list_groups" and args == {}) or
             (operation == "mail_list_messages" and isinstance(args, dict)
              and set(args) == {"brand", "limit"} and isinstance(args["brand"], str)
-             and args["brand"] in DEDICATED and args["limit"] == INBOX_LIMIT)):
+             and args["brand"] in DEDICATED and type(args["limit"]) is int and args["limit"] == INBOX_LIMIT)
+            or (operation == "mail_read_message" and isinstance(args, dict)
+                and set(args) == {"brand", "uid", "uidValidity"} and isinstance(args["brand"], str)
+                and args["brand"] in DEDICATED and valid_uid(args["uid"])
+                and isinstance(args["uidValidity"], str) and re.fullmatch(r"[1-9][0-9]{0,9}", args["uidValidity"]))):
         raise ValueError("Operation not allowed")
     import requests
     if not re.fullmatch(r"[a-f0-9]{64}", token):
@@ -191,7 +264,8 @@ def main():
         def write(cells, values):
             request("PUT", cells, params={"valueInputOption":"RAW"}, json={"values":[values]})
         print("CRM status requests processed:", process_queue(read, write, lambda: call_readonly(token, "mail_list_groups", {}),
-              lambda brand: call_readonly(token, "mail_list_messages", {"brand": brand, "limit": INBOX_LIMIT})))
+              lambda brand: call_readonly(token, "mail_list_messages", {"brand": brand, "limit": INBOX_LIMIT}),
+              lambda brand, uid, validity: call_readonly(token, "mail_read_message", {"brand": brand, "uid": uid, "uidValidity": validity})))
 
 if __name__ == "__main__":
     try:
