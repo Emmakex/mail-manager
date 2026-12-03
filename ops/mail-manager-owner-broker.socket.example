@@ -1,0 +1,17 @@
+# Example only. Never enable until dedicated identity, service and permissions are certified.
+[Unit]
+Description=Private owner approval broker socket (local only)
+
+[Socket]
+ListenStream=/run/mail-manager-owner-broker.sock
+Accept=yes
+SocketUser=root
+SocketGroup=mail-owner-review
+SocketMode=0660
+RemoveOnStop=yes
+MaxConnections=2
+TriggerLimitIntervalSec=60s
+TriggerLimitBurst=20
+
+[Install]
+WantedBy=sockets.target
