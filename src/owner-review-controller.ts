@@ -35,10 +35,12 @@ function same(a:string,b:string){
 export class OwnerReviewController{
   private readonly pending=new Map<string,Pending>();
   private readonly origin:string;
-  constructor(private readonly config:{
+  private readonly config:Readonly<{
     origin:string;expectedOwner:string;signingKey:KeyObject;outbox:DatabaseSync;
     clock?:()=>number;
-  }){
+  }>;
+  constructor(config:OwnerReviewController['config']){
+    this.config=Object.freeze({...config});
     const u=new URL(config.origin);
     if(u.protocol!=='https:'||u.origin!==config.origin||!config.expectedOwner.match(/^[A-Za-z0-9_-]{1,128}$/)||
       config.signingKey.type!=='private'||config.signingKey.asymmetricKeyType!=='ed25519')
