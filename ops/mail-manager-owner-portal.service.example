@@ -10,6 +10,7 @@ User=mail-owner-review
 Group=mail-owner-review
 WorkingDirectory=/opt/mail-manager
 ExecStart=/usr/bin/node /opt/mail-manager/ops/owner-review-portal.ts
+LoadCredential=network.json:/etc/mail-manager-owner-portal/network.json
 LoadCredential=oauth.json:/etc/mail-manager-owner-portal/oauth.json
 LoadCredential=signing.pem:/etc/mail-manager-owner-portal/signing.pem
 LoadCredential=catalog.json:/etc/mail-manager-owner-portal/catalog.json
