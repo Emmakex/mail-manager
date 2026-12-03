@@ -8,7 +8,7 @@ import {checkReviewDirectory,readRootFile} from '../src/reviewed-send.ts';
 import {decodeBrokerRequest,MAX_BROKER_INPUT} from '../src/owner-review-wire.ts';
 import {OwnerReviewLedger} from '../src/owner-review-ledger.ts';
 import {stageOwnerGrant} from '../src/owner-review-broker.ts';
-import {publishOwnerReview} from '../src/owner-review-publish.ts';
+import {publishOwnerReview,publishOwnerDispatchReceipt} from '../src/owner-review-publish.ts';
 
 const configSchema=z.strictObject({ownerSubject:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),publicKeyPem:z.string().min(1).max(2048)});
 
@@ -33,7 +33,7 @@ async function main(){
   try{
     const ledger=new OwnerReviewLedger('/var/lib/mail-manager-owner/reviews.sqlite');
     try{
-      const result=stageOwnerGrant(input.grant,input.signature,input.pdf,{outbox,ledger,publicKey,expectedOwner:c.ownerSubject,publish:publishOwnerReview});
+      const result=stageOwnerGrant(input.grant,input.signature,input.pdf,{outbox,ledger,publicKey,expectedOwner:c.ownerSubject,publish:(approval,bytes)=>{publishOwnerReview(approval,bytes);publishOwnerDispatchReceipt(approval);}});
       // No mail data or PDF returned; the CRM still needs its separate dispatch gates.
       console.log(JSON.stringify({state:result.state,draftId:result.draftId,draftDigest:result.draftDigest,expiresAt:result.expiresAt}));
     }finally{ledger.close();}
