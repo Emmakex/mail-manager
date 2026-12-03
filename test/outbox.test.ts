@@ -73,3 +73,43 @@ test('recipient and lead reservation survives restart and blocks cross-brand dup
     }finally{second.close();}
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test('suppression survives restart, blocks reservations across brands and is idempotent',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'mail-manager-suppression-'));
+  const path=join(dir,'outbox.sqlite');
+  try{
+    const first=new Outbox(path);
+    try{
+      assert.deepEqual(first.suppress(input.to,'opt-out'),{blocked:true,created:true});
+      assert.deepEqual(first.suppress(input.to.toUpperCase(),'owner-block'),{blocked:true,created:false});
+      assert.throws(()=>first.suppress('other@example.invalid','unverified reason'));
+      assert.equal(first.isSuppressed('other@example.invalid'),false);
+    }finally{first.close();}
+    const second=new Outbox(path);
+    try{
+      assert.equal(second.isSuppressed(input.to.toUpperCase()),true);
+      assert.throws(()=>second.prepare(input,from));
+      assert.throws(()=>second.prepare({...input,brand:'fliparas',leadId:'LEAD-9998'},from));
+      assert.equal(second.prepare({...input,to:'other@example.invalid'},from).status,'prepared');
+    }finally{second.close();}
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+test('a later suppression blocks an already prepared draft even with owner approval',async()=>{
+  const box=new Outbox(':memory:');let sends=0;
+  try{
+    const d=box.prepare(input,from);
+    box.suppress(input.to,'complaint');
+    await assert.rejects(executeApproved(box,d.id,d.digest,{enabled:true,verify:()=>{},send:async()=>{sends++;return true;}}));
+    assert.equal(sends,0);
+    assert.equal(box.receipt(d.id).status,'prepared');
+    assert.throws(()=>box.prepare(input,from));
+  }finally{box.close();}
+});
+test('suppression is checked again after approval validation and before transport',async()=>{
+  const box=new Outbox(':memory:');let sends=0;
+  try{
+    const d=box.prepare(input,from);
+    await assert.rejects(executeApproved(box,d.id,d.digest,{enabled:true,verify:()=>{box.suppress(input.to,'opt-out');},send:async()=>{sends++;return true;}}));
+    assert.equal(sends,0);
+  }finally{box.close();}
+});

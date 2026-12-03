@@ -1,0 +1,9 @@
+# Recipient suppression
+
+This migration adds one SQLite suppression table without modifying existing draft rows. The three dedicated brands share the same database. All reservation checks, atomic submission claims, and owner approval creation reject a suppressed recipient. A final check runs before SMTP transport; an already-started SMTP transaction cannot be recalled.
+
+Store a normalized recipient SHA-256 digest, reason (opt-out, owner-block, complaint, invalid-address), and timestamp. The digest is pseudonymous personal data, not anonymous. No raw address is added to this table. Restrict access to the existing dedicated database owner and keep backups private. The block is idempotent and there is no remote removal method. Review retention and rights requests separately; do not delete suppression information merely because an opportunity has closed.
+
+The local operator can block or check a recipient using ops/suppress-recipient.ts as the dedicated database owner. Pass the address on stdin, not as a command argument or shell-history literal. Use a confirmed opt-out, not an automatic keyword match. The existing Gmail connection is outside this SQLite gate; Gmail must remain blocked for commercial sending until it checks the same suppression policy. Corporate aliases and different recipient addresses are not automatically equivalent. No sending is enabled by this release.
+
+Deployment: stop the CRM timer and both mail-manager services; back up the shared SQLite database and old source files privately, install the same outbox.ts in both local and remote deployments and install approve-draft.ts and suppress-recipient.ts locally. Restart both services with sending disabled; then restart the CRM timer. Verify the migration, existing commercial reservation and synthetic test in the production database. Never approve or send the synthetic or commercial drafts during acceptance. No automatic retries or new customer outreach.

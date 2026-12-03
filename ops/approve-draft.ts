@@ -2,7 +2,7 @@
 // Owner-only local CLI; never exposed as an MCP tool.
 import { DatabaseSync } from 'node:sqlite';
 import { lstatSync,writeFileSync } from 'node:fs';
-import { validateDraft } from '../src/outbox.ts';
+import { validateDraft,suppressionKey } from '../src/outbox.ts';
 import * as z from 'zod/v4';
 
 if(process.getuid?.()!==0)throw Error('Root owner required');
@@ -18,6 +18,7 @@ try{
     // Escape non-ASCII and controls so email text cannot manipulate the terminal.
     console.log(JSON.stringify(draft,null,2).replace(/[^\x20-\x7e\n]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));
   }else{
+    if(db.prepare('SELECT 1 FROM suppression WHERE recipient_hash=?').get(suppressionKey(draft.to)))throw Error('Recipient blocked');
     if(expected!==draft.digest)throw Error('Digest must exactly match reviewed draft');
     const dir='/etc/mail-manager/approvals';
     const stat=lstatSync(dir);
