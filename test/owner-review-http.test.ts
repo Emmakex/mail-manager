@@ -26,7 +26,7 @@ async function call(server:Server,path:string,opts:{cookie?:string;body?:string;
   });req.on('error',reject);req.end(opts.body);
  });
 }
-function fixture(stale=false){
+function fixture(stale=false,peer?:string){
  const box=new Outbox(':memory:'),now=1700000000000,keys=generateKeyPairSync('ed25519');
  const d=box.draft(box.prepare({brand:'kairoseth',leadId:'LEAD-9999',to:'recipient@example.invalid',subject:'Synthetic review',
   body:'Synthetic body <script>',basis:'Explicit test invitation',evidenceUrl:'https://example.invalid/invite'},'sender@example.invalid').id);
@@ -42,7 +42,7 @@ function fixture(stale=false){
   stages++;assert.equal(g.draftId,d.id);assert.equal(g.draftDigest,d.digest);
   assert.deepEqual(bytes,g.attachment?pdf:Buffer.alloc(0));
   return {state:'staged',draftId:g.draftId,draftDigest:g.draftDigest,expiresAt:g.reviewedAt+MANIFEST_TTL_MS};});
- const server=ownerPortal({origin,login,sessions,catalog,adapter,clock:()=>now});
+ const server=ownerPortal({origin,login,sessions,catalog,adapter,clock:()=>now,peer});
  async function signIn(){
   const start=await call(server,'/auth/google/start');assert.equal(start.status,303);
   const u=new URL(String(start.headers.location));challenge=u.searchParams.get('code_challenge')??'';
@@ -105,3 +105,10 @@ test('host, arbitrary document selectors and unauthorized review are denied',asy
  assert.equal((await call(f.server,'/review/open',{cookie,body:base+'unknown'})).status,400);
  assert.equal(f.counts().fetches,0);
 }));
+
+test('private proxy peer is checked from TCP socket, not forwarded headers',async()=>{
+ const f=fixture(false,'172.20.0.3');
+ await new Promise<void>(resolve=>f.server.listen(0,'127.0.0.1',resolve));
+ try{await assert.rejects(call(f.server,'/'));assert.equal(f.counts().exchanges,0);}
+ finally{f.server.closeAllConnections();await new Promise<void>(resolve=>f.server.close(()=>resolve()));f.box.close();}
+});
