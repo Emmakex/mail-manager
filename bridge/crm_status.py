@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import quote
 from crm_outbox import snapshot, draft_reference, prepare_result, receipt_reference, receipt_result, matches, UUID
 from crm_reply import expected_reply, match_reply
+from crm_contact import gmail_contact, contact_result, valid_contact_args
 
 
 TAB = "'Gateway correo'"
@@ -66,6 +67,7 @@ def pending_jobs(rows):
         if (isinstance(ident, str) and re.fullmatch(r"MM-[0-9]{8}-[0-9]{4,8}", ident)
             and counts[ident] == 1 and status == "Pendiente"
             and ((op == "mail_list_groups" and brand == "todas")
+                 or (op == "mail_check_contact" and brand == "emmake")
                  or (op in ("mail_list_messages", "mail_read_message", "mail_prepare_draft", "mail_get_receipt", "mail_match_reply") and isinstance(brand, str) and brand in DEDICATED))):
             yield number, job
 
@@ -171,7 +173,7 @@ def summarize_selected(payload, brand, ref, validity):
                        "datos_no_confiables": True}, separators=(",", ":"), ensure_ascii=False)
 
 def process_queue(read, write, status_check, inbox_check=None, selected_check=None,
-                  commercial_read=None, prepare_check=None, receipt_check=None):
+                  commercial_read=None, prepare_check=None, receipt_check=None, contact_check=None):
     # One request per invocation bounds IMAP work and preserves timer fairness.
     rows = read("A1:F200")
     jobs = list(pending_jobs(rows))[:1]
@@ -202,6 +204,12 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
             elif job[1] == "mail_match_reply" and inbox_check is not None and commercial_read is not None and receipt_check is not None:
                 expected = expected_reply(job[4], rows, job[2], commercial_read, receipt_check)
                 result = match_reply(inbox_check(job[2]), job[2], expected, summarize_inbox)
+            elif job[1] == "mail_check_contact" and commercial_read is not None and contact_check is not None:
+                args, context = gmail_contact(job[4], commercial_read)
+                data = contact_check(args)
+                if gmail_contact(job[4], commercial_read) != (args, context):
+                    raise ValueError("CRM contact snapshot changed")
+                result = contact_result(data, context)
             else:
                 raise ValueError("Unsupported operation")
             status = "Completado"
@@ -230,6 +238,7 @@ def call_mcp(token, operation, args, allow_prepare=False):
                 and args["brand"] in DEDICATED and valid_uid(args["uid"])
                 and isinstance(args["uidValidity"], str) and re.fullmatch(r"[1-9][0-9]{0,9}", args["uidValidity"]))
             or (operation == "mail_get_receipt" and isinstance(args,dict) and set(args)=={"id"} and matches(UUID,args["id"]))
+            or (operation == "mail_check_contact" and valid_contact_args(args))
             or (allow_prepare is True and operation == "mail_prepare_draft" and isinstance(args,dict)
                 and set(args)=={"brand","leadId","to","subject","body","basis","evidenceUrl"}
                 and isinstance(args["brand"],str) and args["brand"] in DEDICATED
@@ -300,7 +309,8 @@ def main():
               lambda brand, uid, validity: call_readonly(token, "mail_read_message", {"brand": brand, "uid": uid, "uidValidity": validity}),
               commercial_read,
               lambda args: call_mcp(token, "mail_prepare_draft", args, allow_prepare=True),
-              lambda ident: call_readonly(token, "mail_get_receipt", {"id":ident})))
+              lambda ident: call_readonly(token, "mail_get_receipt", {"id":ident}),
+              lambda args: call_readonly(token, "mail_check_contact", args)))
 
 if __name__ == "__main__":
     try:
