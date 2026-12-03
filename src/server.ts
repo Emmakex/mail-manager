@@ -56,10 +56,11 @@ export function createServer(profile:'local'|'remote'='local') {
   server.registerTool('mail_check_contact',{description:'Read the exact recipient suppression and lead or recipient reservation in the shared Mail Manager ledger. No authorization, no send, no mutation.',inputSchema:contactSchema,annotations:{readOnlyHint:true}},async(input)=>{
     try{if(process.env.MAIL_MANAGER_OUTBOX!=='/var/lib/mail-manager/outbox.sqlite')return failure();return reply(checkContact(process.env.MAIL_MANAGER_OUTBOX,input));}catch{return failure();}
   });
-  if(profile==='local')server.registerTool('mail_send_approved',{description:'Submit exactly one owner-approved immutable draft. Reviewed mode also binds HTML and optional PDF to independent local owner approval. Do not retry after an uncertain result.',inputSchema:z.strictObject({id:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}},async({id,digest})=>{
+  if(profile==='local')server.registerTool('mail_send_approved',{description:'Submit exactly one owner-approved immutable draft. Reviewed mode also binds HTML and optional PDF to independent local owner approval. Do not retry after an uncertain result.',inputSchema:z.strictObject({id:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/),mode:z.literal('reviewed-v1').optional()}),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}},async({id,digest,mode})=>{
     let box:Outbox|undefined;
     try{
       const reviewed=process.env.MAIL_MANAGER_REVIEWED_SEND_ENABLED==='true';
+      if(mode==='reviewed-v1'&&!reviewed)return failure();
       if(!reviewed&&process.env.MAIL_MANAGER_SEND_ENABLED!=='true')return failure();
       box=openOutbox();const d=box.draft(id);const account=selectMailbox(config,d.brand);
       if(account.mailbox.address!==d.from||active.has(account.group)||d.digest!==digest)return failure();
