@@ -6,6 +6,8 @@ import { probe } from './probe.ts';
 import { listMessages,readMessage } from './inbox.ts';
 import { Outbox,draftSchema,readOwnerApproval,executeApproved } from './outbox.ts';
 import { sendOne } from './send.ts';
+import { readReviewedPresentation } from './reviewed-send.ts';
+import type { Presentation } from './reviewed-send.ts';
 import { checkContact,contactSchema } from './contact-preflight.ts';
 import type { Mailbox } from './config.ts';
 
@@ -54,15 +56,21 @@ export function createServer(profile:'local'|'remote'='local') {
   server.registerTool('mail_check_contact',{description:'Read the exact recipient suppression and lead or recipient reservation in the shared Mail Manager ledger. No authorization, no send, no mutation.',inputSchema:contactSchema,annotations:{readOnlyHint:true}},async(input)=>{
     try{if(process.env.MAIL_MANAGER_OUTBOX!=='/var/lib/mail-manager/outbox.sqlite')return failure();return reply(checkContact(process.env.MAIL_MANAGER_OUTBOX,input));}catch{return failure();}
   });
-  if(profile==='local')server.registerTool('mail_send_approved',{description:'Submit exactly one owner-approved immutable draft. Requires independent root approval and enabled sending. Do not retry after an uncertain result.',inputSchema:z.strictObject({id:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}},async({id,digest})=>{
+  if(profile==='local')server.registerTool('mail_send_approved',{description:'Submit exactly one owner-approved immutable draft. Reviewed mode also binds HTML and optional PDF to independent local owner approval. Do not retry after an uncertain result.',inputSchema:z.strictObject({id:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}},async({id,digest})=>{
     let box:Outbox|undefined;
     try{
-      if(process.env.MAIL_MANAGER_SEND_ENABLED!=='true')return failure();
+      const reviewed=process.env.MAIL_MANAGER_REVIEWED_SEND_ENABLED==='true';
+      if(!reviewed&&process.env.MAIL_MANAGER_SEND_ENABLED!=='true')return failure();
       box=openOutbox();const d=box.draft(id);const account=selectMailbox(config,d.brand);
-      if(account.mailbox.address!==d.from||active.has(account.group))return failure();
+      if(account.mailbox.address!==d.from||active.has(account.group)||d.digest!==digest)return failure();
       active.add(account.group);
-      try{return reply(await executeApproved(box,id,digest,{enabled:true,verify:()=>{readOwnerApproval('/etc/mail-manager/approvals',id,digest);},send:(draft,messageId)=>sendOne(account.mailbox,account.password,draft,messageId)}));}
-      finally{active.delete(account.group);}
+      try{
+        let presentation:Presentation|undefined;
+        return reply(await executeApproved(box,id,digest,{enabled:true,verify:()=>{
+          if(reviewed) presentation=readReviewedPresentation(d);
+          else readOwnerApproval('/etc/mail-manager/approvals',id,digest);
+        },send:(draft,messageId)=>sendOne(account.mailbox,account.password,draft,messageId,presentation)}));
+      }finally{active.delete(account.group);}
     }catch{return failure();}finally{box?.close();}
   });
   return server;
