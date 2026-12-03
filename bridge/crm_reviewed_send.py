@@ -1,7 +1,8 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 """Exact approved CRM dispatch references. No credentials or network access here."""
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from crm_outbox import BRANDS, OUT_HEADERS, LEAD_HEADERS, HASH, matches, lookup, padded, snapshot, receipt_reference, receipt_result
 
 def reviewed_reference(raw, rows, brand, commercial_read):
@@ -40,5 +41,9 @@ def verified_submission(data, ref, preparation):
         result["fecha_recibo_utc"] = datetime.fromtimestamp(updated / 1000, timezone.utc).isoformat(timespec="seconds")
     elif data.get("messageId") is not None:
         raise ValueError("Prepared draft has unexpected Message-ID")
+    if result["estado"] == "accepted":
+        local_date = datetime.fromtimestamp(updated / 1000, ZoneInfo("Europe/Madrid")).date()
+        result["proxima_accion"] = "Conciliar envío en CRM y revisar respuesta; no repetir primer contacto."
+        result["fecha_proxima_accion"] = (local_date + timedelta(days=7)).isoformat()
     result["requiere_revision"] = result["estado"] != "accepted"
     return result
