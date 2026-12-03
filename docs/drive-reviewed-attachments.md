@@ -1,6 +1,6 @@
 # Drive attachments and owner approval — staged implementation
 
-Goal: remove per-message SCP/SSH while preserving the existing reviewed-dispatch trust boundary. This change contains the isolated, read-only Drive PDF retrieval primitive, a one-shot connectivity preflight, and offline tests. It does not configure credentials, create a public endpoint, write approval files or send mail.
+Goal: remove per-message SCP/SSH while preserving the existing reviewed-dispatch trust boundary. This change contains the isolated, read-only Drive PDF retrieval primitive, a one-shot connectivity preflight, a pure owner-approval verification contract, and offline tests. It does not configure credentials, create a public endpoint, write approval files or send mail.
 
 ## Proposed stages
 
@@ -26,3 +26,11 @@ The example unit uses a dynamic unprivileged user, read-only filesystem, a 90-se
 ```
 
 These are synthetic placeholders, not actual file identifiers. The one-shot preflight downloads and verifies bytes in memory, logs only success and byte count or a generic failure, and does not create an approval, persist the PDF or send anything. Certify the installed Google authentication library and live permissions before integration. Test denied access outside the folder and revoked sharing. A successful preflight is not a certification of the browser approval path. No new persistent timer is required.
+
+## Owner approval verification contract (offline foundation)
+
+`src/owner-review-grant.ts` defines a versioned, domain-separated Ed25519 handoff from a future independently authenticated owner portal to a narrow broker. It accepts a configured public key and owner subject, not a key or identity supplied by the CRM. It checks the signed draft UUID/digest, attachment filename/size/hash, nonce, audience and expiry, verifies the exact PDF bytes, and derives a candidate manifest compatible with the existing reviewed-dispatch format. Grant validity is five minutes from the owner review; the manifest expires one hour from that same review, not from a later handoff.
+
+This primitive is not authentication or a complete approval protocol. The future signer must authenticate the owner, show the immutable draft and exact reviewed PDF, verify an explicit fresh user action and bind its own challenge to that content. Keep its private signing key inaccessible to CRM, the remote MCP and mailbox service. The broker must load the actual integrity-checked draft, enforce prepared status and suppression, atomically consume the nonce and prevent a second approval or replay, and stage the exact bytes with protected ownership. Failure or crash must not permit silent retries. Do not mount these functions as a public endpoint or connect them to mail dispatch without those additional controls. Existing CLI approvals remain unchanged.
+
+Offline tests use ephemeral keys and synthetic PDFs only; no real user, customer, file reference or credential is committed. A passing signature test does not prove browser authentication, durable replay protection or production authorization.
