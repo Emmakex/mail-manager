@@ -11,6 +11,8 @@ from crm_outbox import snapshot, draft_reference, prepare_result, receipt_refere
 from crm_reply import expected_reply, match_reply
 from crm_contact import gmail_contact, contact_result, valid_contact_args
 from crm_reviewed_send import reviewed_reference, verified_submission
+from drive_reviewed_pdf import PdfReference, validate_reference, ID
+from drive_pdf_preflight import fetch_with_google
 
 
 TAB = "'Gateway correo'"
@@ -59,7 +61,7 @@ def resolve_selection(rows, job):
         raise ValueError("UID absent from listing")
     return ref, validity
 
-def pending_jobs(rows, allow_reviewed=False):
+def pending_jobs(rows, allow_reviewed=False, allow_drive=False):
     if not rows or rows[0] != HEADERS:
         raise ValueError("Unexpected queue schema")
     counts = Counter(row[0] for row in rows[1:] if row and isinstance(row[0], str))
@@ -70,6 +72,7 @@ def pending_jobs(rows, allow_reviewed=False):
             and counts[ident] == 1 and status == "Pendiente"
             and ((op == "mail_list_groups" and brand == "todas")
                  or (op == "mail_check_contact" and brand == "emmake")
+                 or (allow_drive is True and op == "mail_check_attachment" and brand == "todas")
                  or (allow_reviewed is True and op == "mail_send_approved" and isinstance(brand, str) and brand in DEDICATED)
                  or (op in ("mail_list_messages", "mail_read_message", "mail_prepare_draft", "mail_get_receipt", "mail_match_reply") and isinstance(brand, str) and brand in DEDICATED))):
             yield number, job
@@ -176,10 +179,12 @@ def summarize_selected(payload, brand, ref, validity):
                        "datos_no_confiables": True}, separators=(",", ":"), ensure_ascii=False)
 
 def process_queue(read, write, status_check, inbox_check=None, selected_check=None,
-                  commercial_read=None, prepare_check=None, receipt_check=None, contact_check=None, send_check=None):
+                  commercial_read=None, prepare_check=None, receipt_check=None, contact_check=None, send_check=None,
+                  attachment_check=None):
     # One request per invocation bounds IMAP work and preserves timer fairness.
     rows = read("A1:F200")
-    jobs = list(pending_jobs(rows, allow_reviewed=send_check is not None and receipt_check is not None and commercial_read is not None))[:1]
+    jobs = list(pending_jobs(rows, allow_reviewed=send_check is not None and receipt_check is not None and commercial_read is not None,
+                             allow_drive=attachment_check is not None))[:1]
     count = 0
     for number, job in jobs:
         try:
@@ -239,6 +244,9 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
             elif job[1] == "mail_match_reply" and inbox_check is not None and commercial_read is not None and receipt_check is not None:
                 expected = expected_reply(job[4], rows, job[2], commercial_read, receipt_check)
                 result = match_reply(inbox_check(job[2]), job[2], expected, summarize_inbox)
+            elif job[1] == "mail_check_attachment" and attachment_check is not None:
+                # Read only; never stage an approval or pass bytes to the CRM.
+                result = json.dumps(attachment_check(job[4]), separators=(",", ":"), ensure_ascii=False)
             elif job[1] == "mail_check_contact" and commercial_read is not None and contact_check is not None:
                 args, context = gmail_contact(job[4], commercial_read)
                 data = contact_check(args)
@@ -250,7 +258,7 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
             status = "Completado"
         except Exception:
             status = "Error"
-            result = ("Envío no confirmado; consultar recibo y revisar aprobación local. Nunca repetir automáticamente." if job[1] == "mail_send_approved" else "Reserva no confirmada; revisar referencia, cambios o reserva existente. No reenviar ni repetir automáticamente." if job[1] == "mail_prepare_draft" else "Consulta MCP fallida; revisar servicio y credenciales en OVH")
+            result = ("Envío no confirmado; consultar recibo y revisar aprobación local. Nunca repetir automáticamente." if job[1] == "mail_send_approved" else "Reserva no confirmada; revisar referencia, cambios o reserva existente. No reenviar ni repetir automáticamente." if job[1] == "mail_prepare_draft" else "PDF no verificado; revisar acceso de lectura, carpeta, tamaño y SHA-256." if job[1] == "mail_check_attachment" else "Consulta MCP fallida; revisar servicio y credenciales en OVH")
         # Do not overwrite an altered/moved row. Sheets has no atomic CAS.
         current = read(f"A{number}:F{number}")
         if len(current) != 1 or row6(current[0]) != job:
@@ -323,6 +331,26 @@ def _call_transport(url, token, operation, args):
         raise ValueError("MCP call failed")
     return json.loads(result["content"][0]["text"])
 
+def attachment_reference(raw, folder):
+    if not isinstance(raw, str) or len(raw) > 1024:
+        raise ValueError("Invalid attachment reference")
+    obj = json.loads(raw)
+    if not isinstance(obj, dict) or set(obj) != {"file_id", "filename", "sha256", "size"}:
+        raise ValueError("Invalid attachment reference")
+    ref = PdfReference(obj["file_id"], obj["filename"], obj["sha256"], obj["size"])
+    validate_reference(ref, folder)
+    return ref
+
+def check_drive_attachment(raw, folder, fetch):
+    ref = attachment_reference(raw, folder)
+    data = fetch(ref)
+    # Recheck at the gateway boundary; no file bytes are returned or persisted.
+    import hashlib
+    if not isinstance(data, bytes) or len(data) != ref.size or not data.startswith(b"%PDF-") or hashlib.sha256(data).hexdigest() != ref.sha256:
+        raise ValueError("PDF verification failed")
+    return {"estado":"verified", "sha256":ref.sha256, "size":ref.size,
+            "envio_autorizado":False, "approval_required":True}
+
 def main():
     from google.oauth2 import service_account
     from google.auth.transport.requests import AuthorizedSession
@@ -336,6 +364,12 @@ def main():
     allow_reviewed = os.environ.get("MAIL_CRM_REVIEWED_SEND_ENABLED") == "true"
     if allow_reviewed and (not re.fullmatch(r"[a-f0-9]{64}", local_token) or local_token == token):
         raise ValueError("Independent local credential required")
+    # Reuse the existing identity but mint a separate Drive read-only token.
+    # No Drive scope is added to the Sheets session.
+    allow_drive = os.environ.get("MAIL_CRM_DRIVE_PDF_ENABLED") == "true"
+    folder = os.environ.get("MAIL_CRM_DRIVE_FOLDER_ID", "")
+    if allow_drive and not ID.fullmatch(folder):
+        raise ValueError("Invalid trusted attachment folder")
     sheet_id = os.environ["MAIL_CRM_SPREADSHEET_ID"]
     if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", sheet_id):
         raise ValueError("Invalid spreadsheet identifier")
@@ -360,7 +394,8 @@ def main():
               lambda args: call_mcp(token, "mail_prepare_draft", args, allow_prepare=True),
               lambda ident: call_readonly(token, "mail_get_receipt", {"id":ident}),
               lambda args: call_readonly(token, "mail_check_contact", args),
-              (lambda args: call_local_send(local_token, args, enabled=True)) if allow_reviewed else None))
+              (lambda args: call_local_send(local_token, args, enabled=True)) if allow_reviewed else None,
+              (lambda raw: check_drive_attachment(raw, folder, lambda ref: fetch_with_google(info, folder, ref))) if allow_drive else None))
 
 if __name__ == "__main__":
     try:
