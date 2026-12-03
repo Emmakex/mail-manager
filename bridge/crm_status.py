@@ -261,6 +261,18 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
         except Exception:
             status = "Error"
             result = ("Envío no confirmado; consultar recibo y revisar aprobación local. Nunca repetir automáticamente." if job[1] == "mail_send_approved" else "Reserva no confirmada; revisar referencia, cambios o reserva existente. No reenviar ni repetir automáticamente." if job[1] == "mail_prepare_draft" else "PDF no verificado; revisar acceso de lectura, carpeta, tamaño y SHA-256." if job[1] == "mail_check_attachment" else "Consulta MCP fallida; revisar servicio y credenciales en OVH")
+        if status == "Error" and job[1] == "mail_send_approved":
+            # Preserve the preparation reference even on a failed or ambiguous
+            # attempt, so unrelated exact drafts do not inherit an unknown job.
+            try:
+                ref = json.loads(job[4])
+                preparation = ref.get("preparation", ref.get("preparacion"))
+                if matches(r"MM-[0-9]{8}-[0-9]{4,8}", preparation):
+                    result = json.dumps({"estado":"dispatch_not_confirmed","preparacion":preparation,
+                                         "requiere_revision":True,"no_reintentar":True,
+                                         "mensaje":result}, ensure_ascii=False, separators=(",",":"))
+            except (ValueError,TypeError,AttributeError):
+                pass
         # Do not overwrite an altered/moved row. Sheets has no atomic CAS.
         current = read(f"A{number}:F{number}")
         if len(current) != 1 or row6(current[0]) != job:
