@@ -137,5 +137,21 @@ class DriveReviewedPdfTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "HTTP 404; reason=unknown"):
             fetch_reviewed_pdf(Session(Response(b"private data", status=404)), FOLDER, REF)
 
+    def test_missing_parent_remains_denied_with_specific_diagnostic(self):
+        data = json.loads(metadata())
+        del data["parents"]
+        for body in (json.dumps(data).encode(), metadata(parents=[])):
+            s = Session(Response(body))
+            with self.assertRaisesRegex(ValueError, "attachment: parents$"):
+                fetch_reviewed_pdf(s, FOLDER, REF)
+            self.assertEqual(len(s.calls), 1)
+
+    def test_metadata_diagnostic_names_only(self):
+        s = Session(Response(metadata(name="private-file.pdf", parents=["private-folder-id"])))
+        with self.assertRaises(ValueError) as ctx:
+            fetch_reviewed_pdf(s, FOLDER, REF)
+        self.assertEqual(str(ctx.exception), "Drive metadata does not match reviewed attachment: name,parents")
+        self.assertEqual(len(s.calls), 1)
+
 if __name__ == "__main__":
     unittest.main()
