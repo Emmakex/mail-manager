@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import nodemailer from 'nodemailer';
+import type { SendMailOptions } from 'nodemailer';
 import type { Mailbox } from './config.ts';
 import type { Draft } from './outbox.ts';
 import type { Presentation } from './reviewed-send.ts';
 
 // Construct the exact MIME options without opening a network connection.
-export function buildMail(draft:Draft,messageId:string,presentation?:Presentation):nodemailer.SendMailOptions{
+export function buildMail(draft:Draft,messageId:string,presentation?:Presentation):SendMailOptions{
   return {from:draft.from,to:draft.to,subject:draft.subject,text:draft.body,
     ...(presentation?{html:presentation.html,...(presentation.attachment?{attachments:[{filename:presentation.attachment.filename,content:presentation.attachment.content,contentType:'application/pdf'}]}:{})}:{}),
     messageId,envelope:{from:draft.from,to:[draft.to]},disableFileAccess:true,disableUrlAccess:true};
