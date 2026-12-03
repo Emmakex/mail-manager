@@ -22,6 +22,8 @@ def unique_row(rows, headers, ident):
 
 def plan(rows, outreach, leads, follow, stage_read, receipt_check):
     """One exact verified batch, or no change. Partial/conflicting states stop."""
+    if not rows or rows[0] != ["ID solicitud","Operación","Marca","Estado","Resultado (sin contenido de correos)","Fecha UTC"]:
+        return None
     if not follow or follow[0] != FOLLOW_HEADERS or len(follow) >= 1000:
         return None
     ids = [r[0] for r in follow[1:] if r and r[0]]
