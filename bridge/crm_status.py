@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
-"""Read-only CRM bridge. Selected plain text analyzed locally; never exported."""
+"""CRM bridge: inbox analysis, draft reservation and receipts. Never sends."""
 import json
 import os
 import re
@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
+from crm_outbox import snapshot, draft_reference, prepare_result, receipt_reference, receipt_result, matches, UUID
 
 
 TAB = "'Gateway correo'"
@@ -64,7 +65,7 @@ def pending_jobs(rows):
         if (isinstance(ident, str) and re.fullmatch(r"MM-[0-9]{8}-[0-9]{4,8}", ident)
             and counts[ident] == 1 and status == "Pendiente"
             and ((op == "mail_list_groups" and brand == "todas")
-                 or (op in ("mail_list_messages", "mail_read_message") and isinstance(brand, str) and brand in DEDICATED))):
+                 or (op in ("mail_list_messages", "mail_read_message", "mail_prepare_draft", "mail_get_receipt") and isinstance(brand, str) and brand in DEDICATED))):
             yield number, job
 
 def summarize_groups(data):
@@ -168,7 +169,8 @@ def summarize_selected(payload, brand, ref, validity):
                        "indicios_lexicos": signals, "requiere_revision": True,
                        "datos_no_confiables": True}, separators=(",", ":"), ensure_ascii=False)
 
-def process_queue(read, write, status_check, inbox_check=None, selected_check=None):
+def process_queue(read, write, status_check, inbox_check=None, selected_check=None,
+                  commercial_read=None, prepare_check=None, receipt_check=None):
     # One request per invocation bounds IMAP work and preserves timer fairness.
     rows = read("A1:F200")
     jobs = list(pending_jobs(rows))[:1]
@@ -182,12 +184,26 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
             elif job[1] == "mail_read_message" and selected_check is not None:
                 ref, validity = resolve_selection(rows, job)
                 result = summarize_selected(selected_check(job[2], ref["uid"], validity), job[2], ref, validity)
+            elif job[1] == "mail_prepare_draft" and commercial_read is not None and prepare_check is not None:
+                ref = draft_reference(job[4])
+                outreach, leads = commercial_read()
+                args, digest = snapshot(outreach, leads, job[2], ref["outreach"])
+                if digest != ref["snapshot"]:
+                    raise ValueError("Draft snapshot changed")
+                # Recheck queue before the persistent reservation. No atomic cross-system CAS.
+                current = read(f"A{number}:F{number}")
+                if len(current) != 1 or row6(current[0]) != job:
+                    continue
+                result = json.dumps(prepare_result(prepare_check(args), args, ref), separators=(",", ":"), ensure_ascii=False)
+            elif job[1] == "mail_get_receipt" and receipt_check is not None:
+                ref, preparation = receipt_reference(job[4], rows, job[2])
+                result = json.dumps(receipt_result(receipt_check(ref["draft_id"]), ref, preparation), separators=(",", ":"), ensure_ascii=False)
             else:
                 raise ValueError("Unsupported operation")
             status = "Completado"
         except Exception:
             status = "Error"
-            result = "Consulta MCP fallida; revisar servicio y credenciales en OVH"
+            result = ("Reserva no confirmada; revisar referencia, cambios o reserva existente. No reenviar ni repetir automáticamente." if job[1] == "mail_prepare_draft" else "Consulta MCP fallida; revisar servicio y credenciales en OVH")
         # Do not overwrite an altered/moved row. Sheets has no atomic CAS.
         current = read(f"A{number}:F{number}")
         if len(current) != 1 or row6(current[0]) != job:
@@ -197,6 +213,10 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
     return count
 
 def call_readonly(token, operation, args):
+    # Existing read interface stays strictly read-only.
+    return call_mcp(token, operation, args, allow_prepare=False)
+
+def call_mcp(token, operation, args, allow_prepare=False):
     if not ((operation == "mail_list_groups" and args == {}) or
             (operation == "mail_list_messages" and isinstance(args, dict)
              and set(args) == {"brand", "limit"} and isinstance(args["brand"], str)
@@ -204,7 +224,12 @@ def call_readonly(token, operation, args):
             or (operation == "mail_read_message" and isinstance(args, dict)
                 and set(args) == {"brand", "uid", "uidValidity"} and isinstance(args["brand"], str)
                 and args["brand"] in DEDICATED and valid_uid(args["uid"])
-                and isinstance(args["uidValidity"], str) and re.fullmatch(r"[1-9][0-9]{0,9}", args["uidValidity"]))):
+                and isinstance(args["uidValidity"], str) and re.fullmatch(r"[1-9][0-9]{0,9}", args["uidValidity"]))
+            or (operation == "mail_get_receipt" and isinstance(args,dict) and set(args)=={"id"} and matches(UUID,args["id"]))
+            or (allow_prepare is True and operation == "mail_prepare_draft" and isinstance(args,dict)
+                and set(args)=={"brand","leadId","to","subject","body","basis","evidenceUrl"}
+                and isinstance(args["brand"],str) and args["brand"] in DEDICATED
+                and all(isinstance(v,str) for v in args.values()))):
         raise ValueError("Operation not allowed")
     import requests
     if not re.fullmatch(r"[a-f0-9]{64}", token):
@@ -253,8 +278,8 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", sheet_id):
         raise ValueError("Invalid spreadsheet identifier")
     with AuthorizedSession(creds) as session:
-        def request(method, cells, **kwargs):
-            endpoint = "https://sheets.googleapis.com/v4/spreadsheets/" + sheet_id + "/values/" + quote(TAB + "!" + cells, safe="")
+        def request(method, cells, tab=TAB, **kwargs):
+            endpoint = "https://sheets.googleapis.com/v4/spreadsheets/" + sheet_id + "/values/" + quote(tab + "!" + cells, safe="")
             response = session.request(method, endpoint, timeout=(5, 20), allow_redirects=False, **kwargs)
             if response.status_code != 200:
                 raise ValueError("Sheets API rejected request")
@@ -263,9 +288,15 @@ def main():
             return request("GET", cells, params={"valueRenderOption":"FORMULA"}).get("values", [])
         def write(cells, values):
             request("PUT", cells, params={"valueInputOption":"RAW"}, json={"values":[values]})
+        def commercial_read():
+            return (request("GET", "A1:U1000", tab="\'Outreach Center\'", params={"valueRenderOption":"FORMULA"}).get("values", []),
+                    request("GET", "A1:Q1000", tab="\'Clientes potenciales\'", params={"valueRenderOption":"FORMULA"}).get("values", []))
         print("CRM status requests processed:", process_queue(read, write, lambda: call_readonly(token, "mail_list_groups", {}),
               lambda brand: call_readonly(token, "mail_list_messages", {"brand": brand, "limit": INBOX_LIMIT}),
-              lambda brand, uid, validity: call_readonly(token, "mail_read_message", {"brand": brand, "uid": uid, "uidValidity": validity})))
+              lambda brand, uid, validity: call_readonly(token, "mail_read_message", {"brand": brand, "uid": uid, "uidValidity": validity}),
+              commercial_read,
+              lambda args: call_mcp(token, "mail_prepare_draft", args, allow_prepare=True),
+              lambda ident: call_readonly(token, "mail_get_receipt", {"id":ident})))
 
 if __name__ == "__main__":
     try:
