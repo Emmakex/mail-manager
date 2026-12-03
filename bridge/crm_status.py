@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 from crm_outbox import snapshot, draft_reference, prepare_result, receipt_reference, receipt_result, matches, UUID
+from crm_reply import expected_reply, match_reply
 
 
 TAB = "'Gateway correo'"
@@ -65,7 +66,7 @@ def pending_jobs(rows):
         if (isinstance(ident, str) and re.fullmatch(r"MM-[0-9]{8}-[0-9]{4,8}", ident)
             and counts[ident] == 1 and status == "Pendiente"
             and ((op == "mail_list_groups" and brand == "todas")
-                 or (op in ("mail_list_messages", "mail_read_message", "mail_prepare_draft", "mail_get_receipt") and isinstance(brand, str) and brand in DEDICATED))):
+                 or (op in ("mail_list_messages", "mail_read_message", "mail_prepare_draft", "mail_get_receipt", "mail_match_reply") and isinstance(brand, str) and brand in DEDICATED))):
             yield number, job
 
 def summarize_groups(data):
@@ -198,6 +199,9 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
             elif job[1] == "mail_get_receipt" and receipt_check is not None:
                 ref, preparation = receipt_reference(job[4], rows, job[2])
                 result = json.dumps(receipt_result(receipt_check(ref["draft_id"]), ref, preparation), separators=(",", ":"), ensure_ascii=False)
+            elif job[1] == "mail_match_reply" and inbox_check is not None and commercial_read is not None and receipt_check is not None:
+                expected = expected_reply(job[4], rows, job[2], commercial_read, receipt_check)
+                result = match_reply(inbox_check(job[2]), job[2], expected, summarize_inbox)
             else:
                 raise ValueError("Unsupported operation")
             status = "Completado"
