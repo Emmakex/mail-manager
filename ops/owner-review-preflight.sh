@@ -25,7 +25,7 @@ private_file() {
 }
 free_port() {
   local output
-  output=$(ss -H -ltn 'sport = :18766') || return 1
+  output=$(ss -H -ltn 'sport = :18866') || return 1
   [ -z "$output" ]
 }
 node_ok() {
@@ -83,11 +83,11 @@ report "Node 24 + SQLite at /usr/local/bin/node" node_ok /usr/local/bin/node
 report "Trusted /usr/bin/node ownership" node_trusted /usr/bin/node
 report "Trusted /usr/local/bin/node ownership" node_trusted /usr/local/bin/node
 report "Python Google auth and requests" /usr/bin/python3 -I -B -c 'import requests,google.oauth2.id_token,google.oauth2.service_account,google.auth.transport.requests'
-report "Production mail service active" unit_active mail-manager-local.service
+report "Production mail service active" unit_active mail-manager-staging.service
 report "Remote mail service active" unit_active mail-manager-remote.service
 report "CRM timer active" unit_active mail-crm-status.timer
 report "Existing outbox and protected review path" read_only_sqlite "$(command -v node || true)"
-report "Portal loopback port 18766 free" free_port
+report "Portal loopback port 18866 free" free_port
 report "Protected /opt/mail-manager directory" protected_dir /opt/mail-manager
 report "Protected /opt/mail-crm directory" protected_dir /opt/mail-crm
 report "Portal service account exists" getent passwd mail-owner-review
