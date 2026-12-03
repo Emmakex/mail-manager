@@ -53,18 +53,28 @@ def fetch_with_google(info, folder_id, ref):
     # Lazy imports keep offline tests independent of deployment dependencies.
     import requests
     from google.oauth2 import service_account
-    from google.auth.transport.requests import AuthorizedSession, Request
+    from google.auth.transport.requests import Request
+    return fetch_scoped_pdf(info, folder_id, ref, service_account.Credentials,
+                            requests.Session, Request)
+
+def fetch_scoped_pdf(info, folder_id, ref, credential_class, session_factory, request_factory):
+    """Use the common old/new google-auth API; one explicit OAuth refresh.
+    No AuthorizedSession automatic refresh/retry and no optional JWT keyword.
+    """
     validate_credential(info)
     validate_reference(ref, folder_id)
-    credentials = service_account.Credentials.from_service_account_info(
-        info, scopes=[DRIVE_SCOPE], always_use_jwt_access=False)
-    with requests.Session() as refresh_session:
+    credentials = credential_class.from_service_account_info(
+        info, scopes=[DRIVE_SCOPE])
+    with session_factory() as refresh_session:
         refresh_session.trust_env = False
-        with AuthorizedSession(credentials,
-                               auth_request=token_request(Request(session=refresh_session)),
-                               max_refresh_attempts=0) as session:
-            session.trust_env = False
-            return fetch_reviewed_pdf(session, folder_id, ref)
+        credentials.refresh(token_request(request_factory(session=refresh_session)))
+    token = credentials.token
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/-]{1,16384}=*", token) or len(token) > 16384:
+        raise ValueError("Invalid OAuth access token")
+    with session_factory() as session:
+        session.trust_env = False
+        session.headers["Authorization"] = "Bearer " + token
+        return fetch_reviewed_pdf(session, folder_id, ref)
 
 def verify_with_google(info, folder_id, ref):
     return len(fetch_with_google(info, folder_id, ref))
