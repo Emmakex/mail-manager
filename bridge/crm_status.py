@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
-"""CRM bridge: inbox analysis, draft reservation and receipts. Never sends."""
+"""CRM bridge: remote reads/reservations; optional local, root-reviewed single dispatch."""
 import json
 import os
 import re
@@ -10,12 +10,14 @@ from urllib.parse import quote
 from crm_outbox import snapshot, draft_reference, prepare_result, receipt_reference, receipt_result, matches, UUID
 from crm_reply import expected_reply, match_reply
 from crm_contact import gmail_contact, contact_result, valid_contact_args
+from crm_reviewed_send import reviewed_reference, verified_submission
 
 
 TAB = "'Gateway correo'"
 HEADERS = ["ID solicitud", "Operación", "Marca", "Estado",
            "Resultado (sin contenido de correos)", "Fecha UTC"]
 MCP_URL = "https://mcp.kairoseth.com/mcp/mail-manager"
+LOCAL_SEND_URL = "http://127.0.0.1:18765/mcp"
 SCOPE = "https://www.googleapis.com/auth/spreadsheets"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 GROUPS = {"emmake", "fliparas", "iaempleado", "kairoseth"}
@@ -57,7 +59,7 @@ def resolve_selection(rows, job):
         raise ValueError("UID absent from listing")
     return ref, validity
 
-def pending_jobs(rows):
+def pending_jobs(rows, allow_reviewed=False):
     if not rows or rows[0] != HEADERS:
         raise ValueError("Unexpected queue schema")
     counts = Counter(row[0] for row in rows[1:] if row and isinstance(row[0], str))
@@ -68,6 +70,7 @@ def pending_jobs(rows):
             and counts[ident] == 1 and status == "Pendiente"
             and ((op == "mail_list_groups" and brand == "todas")
                  or (op == "mail_check_contact" and brand == "emmake")
+                 or (allow_reviewed is True and op == "mail_send_approved" and isinstance(brand, str) and brand in DEDICATED)
                  or (op in ("mail_list_messages", "mail_read_message", "mail_prepare_draft", "mail_get_receipt", "mail_match_reply") and isinstance(brand, str) and brand in DEDICATED))):
             yield number, job
 
@@ -173,10 +176,10 @@ def summarize_selected(payload, brand, ref, validity):
                        "datos_no_confiables": True}, separators=(",", ":"), ensure_ascii=False)
 
 def process_queue(read, write, status_check, inbox_check=None, selected_check=None,
-                  commercial_read=None, prepare_check=None, receipt_check=None, contact_check=None):
+                  commercial_read=None, prepare_check=None, receipt_check=None, contact_check=None, send_check=None):
     # One request per invocation bounds IMAP work and preserves timer fairness.
     rows = read("A1:F200")
-    jobs = list(pending_jobs(rows))[:1]
+    jobs = list(pending_jobs(rows, allow_reviewed=send_check is not None and receipt_check is not None and commercial_read is not None))[:1]
     count = 0
     for number, job in jobs:
         try:
@@ -200,7 +203,39 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
                 result = json.dumps(prepare_result(prepare_check(args), args, ref), separators=(",", ":"), ensure_ascii=False)
             elif job[1] == "mail_get_receipt" and receipt_check is not None:
                 ref, preparation = receipt_reference(job[4], rows, job[2])
-                result = json.dumps(receipt_result(receipt_check(ref["draft_id"]), ref, preparation), separators=(",", ":"), ensure_ascii=False)
+                result = json.dumps(verified_submission(receipt_check(ref["draft_id"]), ref, preparation), separators=(",", ":"), ensure_ascii=False)
+            elif job[1] == "mail_send_approved" and send_check is not None and receipt_check is not None and commercial_read is not None:
+                saved, preparation = reviewed_reference(job[4], rows, job[2], commercial_read)
+                existing = verified_submission(receipt_check(saved["draft_id"]), saved, preparation)
+                if existing["estado"] == "prepared":
+                    current = read(f"A{number}:F{number}")
+                    if len(current) != 1 or row6(current[0]) != job:
+                        continue
+                    # Persist a non-pending marker BEFORE SMTP. If this process dies,
+                    # recover via receipt only; never let a timer repeat the send job.
+                    marker = ["Error", json.dumps({"estado": "dispatch_started", "preparacion": preparation,
+                              "requiere_revision": True, "no_reintentar": True}, separators=(",", ":")),
+                              datetime.now(timezone.utc).isoformat(timespec="seconds")]
+                    write(f"D{number}:F{number}", marker)
+                    job = job[:3] + marker
+                    current = read(f"A{number}:F{number}")
+                    if len(current) != 1 or row6(current[0]) != job:
+                        continue
+                    fresh_rows = read("A1:F200")
+                    if len(fresh_rows) < number or row6(fresh_rows[number-1]) != job or sum(bool(r) and r[0] == job[0] for r in fresh_rows[1:]) != 1:
+                        continue
+                    if reviewed_reference(json.dumps({"preparation": preparation}), fresh_rows, job[2], commercial_read) != (saved, preparation):
+                        raise ValueError("Reviewed reference changed before dispatch")
+                    existing = verified_submission(send_check({"id": saved["draft_id"], "digest": saved["digest"],
+                                                                 "mode": "reviewed-v1"}), saved, preparation)
+                result = json.dumps(existing, separators=(",", ":"), ensure_ascii=False)
+                # Sending/uncertain are never represented as completed commercial sends.
+                if existing["estado"] != "accepted":
+                    current = read(f"A{number}:F{number}")
+                    if len(current) == 1 and row6(current[0]) == job:
+                        write(f"D{number}:F{number}", ["Error", result, datetime.now(timezone.utc).isoformat(timespec="seconds")])
+                        count += 1
+                    continue
             elif job[1] == "mail_match_reply" and inbox_check is not None and commercial_read is not None and receipt_check is not None:
                 expected = expected_reply(job[4], rows, job[2], commercial_read, receipt_check)
                 result = match_reply(inbox_check(job[2]), job[2], expected, summarize_inbox)
@@ -215,7 +250,7 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
             status = "Completado"
         except Exception:
             status = "Error"
-            result = ("Reserva no confirmada; revisar referencia, cambios o reserva existente. No reenviar ni repetir automáticamente." if job[1] == "mail_prepare_draft" else "Consulta MCP fallida; revisar servicio y credenciales en OVH")
+            result = ("Envío no confirmado; consultar recibo y revisar aprobación local. Nunca repetir automáticamente." if job[1] == "mail_send_approved" else "Reserva no confirmada; revisar referencia, cambios o reserva existente. No reenviar ni repetir automáticamente." if job[1] == "mail_prepare_draft" else "Consulta MCP fallida; revisar servicio y credenciales en OVH")
         # Do not overwrite an altered/moved row. Sheets has no atomic CAS.
         current = read(f"A{number}:F{number}")
         if len(current) != 1 or row6(current[0]) != job:
@@ -244,32 +279,42 @@ def call_mcp(token, operation, args, allow_prepare=False):
                 and isinstance(args["brand"],str) and args["brand"] in DEDICATED
                 and all(isinstance(v,str) for v in args.values()))):
         raise ValueError("Operation not allowed")
+    return _call_transport(MCP_URL, token, operation, args)
+
+def call_local_send(token, args, enabled=False):
+    if enabled is not True or not isinstance(args, dict) or set(args) != {"id", "digest", "mode"} or not matches(UUID, args["id"]) or not matches(r"[a-f0-9]{64}", args["digest"]) or args["mode"] != "reviewed-v1":
+        raise ValueError("Local reviewed send not allowed")
+    return _call_transport(LOCAL_SEND_URL, token, "mail_send_approved", args)
+
+def _call_transport(url, token, operation, args):
     import requests
-    if not re.fullmatch(r"[a-f0-9]{64}", token):
-        raise ValueError("Invalid remote credential")
+    if url not in (MCP_URL, LOCAL_SEND_URL) or not re.fullmatch(r"[a-f0-9]{64}", token):
+        raise ValueError("Invalid transport or credential")
     headers = {"Authorization": "Bearer " + token, "Accept": "application/json, text/event-stream"}
     def rpc(method, params, ident):
-        with requests.post(MCP_URL, headers=headers,
-                           json={"jsonrpc": "2.0", "id": ident, "method": method, "params": params},
-                           timeout=(5, 50), allow_redirects=False, stream=True) as response:
-            if response.status_code != 200:
-                raise ValueError("MCP HTTP rejected")
-            session = response.headers.get("Mcp-Session-Id")
-            if session:
-                headers["Mcp-Session-Id"] = session
-            chunks = bytearray()
-            for chunk in response.iter_content(chunk_size=4096):
-                chunks.extend(chunk)
-                if len(chunks) > 65536:
-                    raise ValueError("MCP response too large")
-            body = chunks.decode("utf-8")
-            try:
-                data = json.loads(body)
-            except json.JSONDecodeError:
-                data = next(json.loads(line[5:].strip()) for line in body.splitlines() if line.startswith("data:"))
-            if data.get("id") != ident or "error" in data:
-                raise ValueError("MCP RPC rejected")
-            return data["result"]
+        with requests.Session() as client:
+            client.trust_env = url != LOCAL_SEND_URL
+            with client.post(url, headers=headers,
+                             json={"jsonrpc": "2.0", "id": ident, "method": method, "params": params},
+                             timeout=(5, 65), allow_redirects=False, stream=True) as response:
+                if response.status_code != 200:
+                    raise ValueError("MCP HTTP rejected")
+                session = response.headers.get("Mcp-Session-Id")
+                if session:
+                    headers["Mcp-Session-Id"] = session
+                chunks = bytearray()
+                for chunk in response.iter_content(chunk_size=4096):
+                    chunks.extend(chunk)
+                    if len(chunks) > 65536:
+                        raise ValueError("MCP response too large")
+                body = chunks.decode("utf-8")
+                try:
+                    data = json.loads(body)
+                except json.JSONDecodeError:
+                    data = next(json.loads(line[5:].strip()) for line in body.splitlines() if line.startswith("data:"))
+                if data.get("id") != ident or "error" in data:
+                    raise ValueError("MCP RPC rejected")
+                return data["result"]
     init = rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
                               "clientInfo": {"name": "mail-crm-status", "version": "0.1.0"}}, 1)
     headers["MCP-Protocol-Version"] = init["protocolVersion"]
@@ -287,6 +332,10 @@ def main():
         raise ValueError("Unexpected Google credential")
     creds = service_account.Credentials.from_service_account_info(info, scopes=[SCOPE])
     token = os.environ["MAIL_MANAGER_REMOTE_TOKEN"]
+    local_token = os.environ.get("MAIL_MANAGER_LOCAL_TOKEN", "")
+    allow_reviewed = os.environ.get("MAIL_CRM_REVIEWED_SEND_ENABLED") == "true"
+    if allow_reviewed and (not re.fullmatch(r"[a-f0-9]{64}", local_token) or local_token == token):
+        raise ValueError("Independent local credential required")
     sheet_id = os.environ["MAIL_CRM_SPREADSHEET_ID"]
     if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", sheet_id):
         raise ValueError("Invalid spreadsheet identifier")
@@ -310,7 +359,8 @@ def main():
               commercial_read,
               lambda args: call_mcp(token, "mail_prepare_draft", args, allow_prepare=True),
               lambda ident: call_readonly(token, "mail_get_receipt", {"id":ident}),
-              lambda args: call_readonly(token, "mail_check_contact", args)))
+              lambda args: call_readonly(token, "mail_check_contact", args),
+              (lambda args: call_local_send(local_token, args, enabled=True)) if allow_reviewed else None))
 
 if __name__ == "__main__":
     try:

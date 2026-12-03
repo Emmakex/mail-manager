@@ -21,7 +21,7 @@ export function makeHttpServer(token:string,port:number,remote?:RemoteProfile) {
     const reject=(status:number)=>{res.statusCode=status;res.end();};
     if((remote&&req.socket.remoteAddress!==remote.peer)||!hosts.has(req.headers.host??'')||req.headers.origin!==undefined) return reject(403);
     if(!remote&&req.url==='/health'&&req.method==='GET'){
-      res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({ok:true,sendingEnabled:process.env.MAIL_MANAGER_SEND_ENABLED==='true'&&process.env.MAIL_MANAGER_OUTBOX==='/var/lib/mail-manager/outbox.sqlite'}));
+      res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({ok:true,sendingEnabled:process.env.MAIL_MANAGER_SEND_ENABLED==='true'&&process.env.MAIL_MANAGER_OUTBOX==='/var/lib/mail-manager/outbox.sqlite',reviewedSendingEnabled:process.env.MAIL_MANAGER_REVIEWED_SEND_ENABLED==='true'&&process.env.MAIL_MANAGER_OUTBOX==='/var/lib/mail-manager/outbox.sqlite'}));
     }
     if(req.url!=='/mcp') return reject(404);
     const auth=req.headers.authorization;
