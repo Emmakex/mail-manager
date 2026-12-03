@@ -19,7 +19,7 @@ type Status='prepared'|'sending'|'accepted'|'uncertain';
 type Row={id:string;brand:string;lead_id:string;recipient_key:string;payload:string;digest:string;status:Status;message_id:string|null;updated_at:number};
 export const digest=(payload:unknown)=>createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 export const recipientKey=(address:string)=>z.email().parse(address).toLowerCase();
-const suppressionKey=(address:string)=>createHash('sha256').update(recipientKey(address)).digest('hex');
+export const suppressionKey=(address:string)=>createHash('sha256').update(recipientKey(address)).digest('hex');
 export const suppressionReason=z.enum(['opt-out','owner-block','complaint','invalid-address']);
 export function makeDraft(input:DraftInput,from:string,now=Date.now()):Draft{
   const validated=draftSchema.parse(input);
@@ -61,12 +61,12 @@ export class Outbox{
     try{
       if(this.isSuppressed(d.to))throw Error('Recipient blocked');
       this.db.prepare("INSERT INTO drafts(id,brand,lead_id,recipient_key,payload,digest,status,updated_at) VALUES(?,?,?,?,?,?,'prepared',?) ON CONFLICT DO NOTHING").run(d.id,d.brand,d.leadId,recipientKey(d.to),JSON.stringify(d),d.digest,d.createdAt);
-    const row=this.db.prepare('SELECT * FROM drafts WHERE brand=? AND lead_id=?').get(d.brand,d.leadId) as Row;
-    if(!row||row.digest!==d.digest)throw Error('Lead or recipient already reserved; owner review required');
-    const saved=validateDraft(row);
-    const result={id:saved.id,digest:saved.digest,brand:saved.brand,leadId:saved.leadId,status:row.status,createdAt:saved.createdAt};
-    this.db.exec('COMMIT');
-    return result;
+      const row=this.db.prepare('SELECT * FROM drafts WHERE brand=? AND lead_id=?').get(d.brand,d.leadId) as Row;
+      if(!row||row.digest!==d.digest)throw Error('Lead or recipient already reserved; owner review required');
+      const saved=validateDraft(row);
+      const result={id:saved.id,digest:saved.digest,brand:saved.brand,leadId:saved.leadId,status:row.status,createdAt:saved.createdAt};
+      this.db.exec('COMMIT');
+      return result;
     }catch(error){this.db.exec('ROLLBACK');throw error;}
   }
   draft(id:string){return validateDraft(this.row(id));}
