@@ -51,7 +51,7 @@ async function form(req:IncomingMessage){
 }
 export function ownerPortal(config:{
  origin:string;login:OwnerBrowserLogin;sessions:OwnerSessions;catalog:OwnerCatalog;adapter:OwnerReviewAdapter;
- clock?:()=>number;
+ clock?:()=>number;peer?:string;
 }){
  const u=new URL(config.origin);
  if(u.protocol!=='https:'||u.origin!==config.origin)throw Error('Invalid portal origin');
@@ -64,6 +64,7 @@ export function ownerPortal(config:{
  const now=config.clock??Date.now;
  let inflight=0;
  const server=createServer({maxHeaderSize:16384,requestTimeout:10000,headersTimeout:5000},async(req,res)=>{
+  if(config.peer!==undefined&&req.socket.remoteAddress!==config.peer){req.socket.destroy();return;}
   if(inflight>=4){send(res,503,page('Servicio ocupado','<p>Vuelve al panel más tarde.</p>'));return;}
   inflight++;
   try{
