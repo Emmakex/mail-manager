@@ -1,8 +1,9 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 """Conservative reply candidates; no email body, raw header or automatic CRM mutation."""
+import hashlib
 import json
 import re
-from crm_outbox import BRANDS, UUID, matches, lookup, padded, snapshot, receipt_reference, receipt_result, OUT_HEADERS, LEAD_HEADERS
+from crm_outbox import BRANDS, UUID, matches, lookup, snapshot, receipt_reference, receipt_result, OUT_HEADERS, LEAD_HEADERS
 
 def message_id(raw):
     if not isinstance(raw,str) or len(raw)>500:
@@ -21,7 +22,7 @@ def expected_reply(raw, rows, brand, commercial_read, receipt_check):
         if not original or not matches(UUID+"@"+re.escape(domain),original):
             raise ValueError("Invalid internal reference")
         # Explicit owner-supplied reference from independently verified SMTP test.
-        return original,"clientes@emmake.com",{"tipo":"prueba_interna"}
+        return original,"clientes@emmake.com",{"tipo":"prueba_interna","referencia_sha256":hashlib.sha256(original.encode()).hexdigest()}
     if set(ref)!={"preparation"}:
         raise ValueError("Invalid commercial reference")
     saved,preparation=receipt_reference(raw,rows,brand)
