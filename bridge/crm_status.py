@@ -70,7 +70,7 @@ def pending_jobs(rows, allow_reviewed=False):
             and counts[ident] == 1 and status == "Pendiente"
             and ((op == "mail_list_groups" and brand == "todas")
                  or (op == "mail_check_contact" and brand == "emmake")
-                 or (allow_reviewed is True and op == "mail_send_approved" and brand in DEDICATED)
+                 or (allow_reviewed is True and op == "mail_send_approved" and isinstance(brand, str) and brand in DEDICATED)
                  or (op in ("mail_list_messages", "mail_read_message", "mail_prepare_draft", "mail_get_receipt", "mail_match_reply") and isinstance(brand, str) and brand in DEDICATED))):
             yield number, job
 
@@ -221,7 +221,10 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
                     current = read(f"A{number}:F{number}")
                     if len(current) != 1 or row6(current[0]) != job:
                         continue
-                    if reviewed_reference(json.dumps({"preparation": preparation}), read("A1:F200"), job[2], commercial_read) != (saved, preparation):
+                    fresh_rows = read("A1:F200")
+                    if len(fresh_rows) < number or row6(fresh_rows[number-1]) != job or sum(bool(r) and r[0] == job[0] for r in fresh_rows[1:]) != 1:
+                        continue
+                    if reviewed_reference(json.dumps({"preparation": preparation}), fresh_rows, job[2], commercial_read) != (saved, preparation):
                         raise ValueError("Reviewed reference changed before dispatch")
                     existing = verified_submission(send_check({"id": saved["draft_id"], "digest": saved["digest"],
                                                                  "mode": "reviewed-v1"}), saved, preparation)
@@ -290,7 +293,7 @@ def _call_transport(url, token, operation, args):
     headers = {"Authorization": "Bearer " + token, "Accept": "application/json, text/event-stream"}
     def rpc(method, params, ident):
         with requests.Session() as client:
-            client.trust_env = False
+            client.trust_env = url != LOCAL_SEND_URL
             with client.post(url, headers=headers,
                              json={"jsonrpc": "2.0", "id": ident, "method": method, "params": params},
                              timeout=(5, 65), allow_redirects=False, stream=True) as response:
