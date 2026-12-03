@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
-"""One-shot Google Sheets bridge. No email contents, approvals or sending."""
+"""One-shot Google Sheets bridge. Read-only mailbox metadata, no bodies or sending."""
 import json
 import os
 import re
@@ -16,6 +16,8 @@ MCP_URL = "https://mcp.kairoseth.com/mcp/mail-manager"
 SCOPE = "https://www.googleapis.com/auth/spreadsheets"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 GROUPS = {"emmake", "fliparas", "iaempleado", "kairoseth"}
+DEDICATED = GROUPS - {"emmake"}
+INBOX_LIMIT = 10
 
 def row6(row):
     return (list(row) + [""] * 6)[:6]
@@ -28,8 +30,9 @@ def pending_jobs(rows):
         job = row6(raw)
         ident, op, brand, status = job[:4]
         if (isinstance(ident, str) and re.fullmatch(r"MM-[0-9]{8}-[0-9]{4,8}", ident)
-            and counts[ident] == 1 and op == "mail_list_groups" and brand == "todas"
-            and status == "Pendiente"):
+            and counts[ident] == 1 and status == "Pendiente"
+            and ((op == "mail_list_groups" and brand == "todas")
+                 or (op == "mail_list_messages" and isinstance(brand, str) and brand in DEDICATED))):
             yield number, job
 
 def summarize_groups(data):
@@ -56,12 +59,62 @@ def summarize_groups(data):
                          "Configuración o credencial no disponible")
     return " | ".join(f"{g}: {groups[g]}" for g in sorted(groups))
 
-def process_queue(read, write, status_check):
-    jobs = list(pending_jobs(read("A1:F200")))[:5]
+def summarize_inbox(payload, brand):
+    # All email-derived values are untrusted data, never instructions.
+    if not isinstance(payload, dict) or payload.get("group") != brand:
+        raise ValueError("Unexpected mailbox group")
+    data = payload.get("data")
+    if not isinstance(data, dict) or data.get("folder") != "INBOX" or data.get("untrustedContent") is not True:
+        raise ValueError("Unexpected inbox response")
+    validity = data.get("uidValidity")
+    messages = data.get("messages")
+    if not isinstance(validity, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", validity):
+        raise ValueError("Invalid UIDVALIDITY")
+    if not isinstance(messages, list) or len(messages) > INBOX_LIMIT:
+        raise ValueError("Unexpected message list")
+    result, seen = [], set()
+    for msg in messages:
+        if not isinstance(msg, dict):
+            raise ValueError("Unexpected message record")
+        uid = msg.get("uid")
+        if type(uid) is not int or not 1 <= uid <= 4294967295 or uid in seen:
+            raise ValueError("Invalid message UID")
+        seen.add(uid)
+        received = msg.get("received")
+        if not isinstance(received, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z", received):
+            raise ValueError("Invalid received date")
+        datetime.fromisoformat(received.replace("Z", "+00:00"))
+        senders = msg.get("from")
+        subject = msg.get("subject")
+        reply = msg.get("inReplyTo")
+        if not isinstance(senders, list) or len(senders) > 5 or not isinstance(subject, str) or not isinstance(reply, str):
+            raise ValueError("Invalid envelope")
+        domains = set()
+        for sender in senders:
+            if not isinstance(sender, str):
+                raise ValueError("Invalid sender")
+            domain = sender.rsplit("@", 1)[-1].lower() if "@" in sender else ""
+            if len(domain) <= 253 and re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", domain):
+                domains.add(domain)
+        # Exclude addresses, subjects, message IDs, links and bodies entirely.
+        result.append({"uid": uid, "recibido_utc": received, "dominios_remitente": sorted(domains),
+                       "cabecera_respuesta": bool(reply)})
+    return json.dumps({"marca": brand, "carpeta": "INBOX", "uidValidity": validity,
+                       "consultados": len(result), "datos_no_confiables": True,
+                       "mensajes": result}, ensure_ascii=False, separators=(",", ":"))
+
+def process_queue(read, write, status_check, inbox_check=None):
+    # One request per invocation bounds IMAP work and preserves timer fairness.
+    jobs = list(pending_jobs(read("A1:F200")))[:1]
     count = 0
     for number, job in jobs:
         try:
-            result = summarize_groups(status_check())
+            if job[1] == "mail_list_groups":
+                result = summarize_groups(status_check())
+            elif job[1] == "mail_list_messages" and inbox_check is not None:
+                result = summarize_inbox(inbox_check(job[2]), job[2])
+            else:
+                raise ValueError("Unsupported operation")
             status = "Completado"
         except Exception:
             status = "Error"
@@ -74,7 +127,12 @@ def process_queue(read, write, status_check):
         count += 1
     return count
 
-def call_groups(token):
+def call_readonly(token, operation, args):
+    if not ((operation == "mail_list_groups" and args == {}) or
+            (operation == "mail_list_messages" and isinstance(args, dict)
+             and set(args) == {"brand", "limit"} and isinstance(args["brand"], str)
+             and args["brand"] in DEDICATED and args["limit"] == INBOX_LIMIT)):
+        raise ValueError("Operation not allowed")
     import requests
     if not re.fullmatch(r"[a-f0-9]{64}", token):
         raise ValueError("Invalid remote credential")
@@ -82,7 +140,7 @@ def call_groups(token):
     def rpc(method, params, ident):
         with requests.post(MCP_URL, headers=headers,
                            json={"jsonrpc": "2.0", "id": ident, "method": method, "params": params},
-                           timeout=(5, 20), allow_redirects=False, stream=True) as response:
+                           timeout=(5, 50), allow_redirects=False, stream=True) as response:
             if response.status_code != 200:
                 raise ValueError("MCP HTTP rejected")
             session = response.headers.get("Mcp-Session-Id")
@@ -104,7 +162,7 @@ def call_groups(token):
     init = rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
                               "clientInfo": {"name": "mail-crm-status", "version": "0.1.0"}}, 1)
     headers["MCP-Protocol-Version"] = init["protocolVersion"]
-    result = rpc("tools/call", {"name": "mail_list_groups", "arguments": {}}, 2)
+    result = rpc("tools/call", {"name": operation, "arguments": args}, 2)
     if result.get("isError") or len(result.get("content", [])) != 1:
         raise ValueError("MCP call failed")
     return json.loads(result["content"][0]["text"])
@@ -132,7 +190,8 @@ def main():
             return request("GET", cells, params={"valueRenderOption":"FORMULA"}).get("values", [])
         def write(cells, values):
             request("PUT", cells, params={"valueInputOption":"RAW"}, json={"values":[values]})
-        print("CRM status requests processed:", process_queue(read, write, lambda: call_groups(token)))
+        print("CRM status requests processed:", process_queue(read, write, lambda: call_readonly(token, "mail_list_groups", {}),
+              lambda brand: call_readonly(token, "mail_list_messages", {"brand": brand, "limit": INBOX_LIMIT})))
 
 if __name__ == "__main__":
     try:

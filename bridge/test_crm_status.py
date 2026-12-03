@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import unittest
-from crm_status import HEADERS, pending_jobs, process_queue, summarize_groups
+import json
+from crm_status import HEADERS, pending_jobs, process_queue, summarize_groups, summarize_inbox, call_readonly
 
 JOB = ["MM-20261202-0001", "mail_list_groups", "todas", "Pendiente", "", ""]
 DATA = [{"group": "emmake", "transport": "external-gmail"}] + [
@@ -49,6 +50,62 @@ class TestBridge(unittest.TestCase):
                       lambda r,v: writes.append(v), fail)
         self.assertEqual(writes[0][0], "Error")
         self.assertNotIn("secret-value", str(writes))
+
+    def test_inbox_allowlist(self):
+        def job(n, op, brand):
+            return [f"MM-20261203-{n:04d}", op, brand, "Pendiente", "", ""]
+        valid = [job(3, "mail_list_messages", "fliparas"), job(4, "mail_list_messages", "iaempleado"), job(5, "mail_list_messages", "kairoseth")]
+        invalid = [job(6, "mail_list_messages", "emmake"), job(7, "mail_read_message", "fliparas"),
+                   job(8, "mail_prepare_draft", "kairoseth"), job(9, "mail_list_groups", "fliparas")]
+        self.assertEqual(list(pending_jobs([HEADERS] + valid + invalid)), list(enumerate(valid, 2)))
+
+    def fixture_inbox(self):
+        return {"group": "fliparas", "data": {"folder": "INBOX", "uidValidity": "42", "untrustedContent": True,
+                "messages": [{"uid": 123, "received": "2026-12-03T11:00:00.000Z",
+                              "from": ["private-person@example.com"], "subject": "=IMPORTDATA(SECRET)",
+                              "messageId": "<private-message-id>", "inReplyTo": "<private-parent-id>",
+                              "text": "PRIVATE BODY"}]}}
+
+    def test_metadata_minimization(self):
+        result = summarize_inbox(self.fixture_inbox(), "fliparas")
+        parsed = json.loads(result)
+        self.assertTrue(parsed["datos_no_confiables"])
+        self.assertEqual(parsed["consultados"], 1)
+        self.assertEqual(parsed["mensajes"], [{"uid": 123, "recibido_utc": "2026-12-03T11:00:00.000Z",
+                                               "dominios_remitente": ["example.com"], "cabecera_respuesta": True}])
+        for secret in ("private-person", "IMPORTDATA", "SECRET", "private-message-id", "private-parent-id", "PRIVATE BODY"):
+            self.assertNotIn(secret, result)
+
+    def test_inbox_validation(self):
+        with self.assertRaises(ValueError):
+            summarize_inbox(self.fixture_inbox(), "kairoseth")
+        for field, value in [("uid", True), ("uid", 0), ("received", "not-a-date"), ("from", "not-list")]:
+            payload = self.fixture_inbox()
+            payload["data"]["messages"][0][field] = value
+            with self.assertRaises(ValueError):
+                summarize_inbox(payload, "fliparas")
+        payload = self.fixture_inbox()
+        payload["data"]["messages"] *= 2
+        with self.assertRaises(ValueError):
+            summarize_inbox(payload, "fliparas")
+        payload = self.fixture_inbox()
+        payload["data"]["messages"] = []
+        self.assertEqual(json.loads(summarize_inbox(payload, "fliparas"))["consultados"], 0)
+
+    def test_one_inbox_job_and_no_send(self):
+        first = ["MM-20261203-0003", "mail_list_messages", "fliparas", "Pendiente", "", ""]
+        second = ["MM-20261203-0004", "mail_list_messages", "iaempleado", "Pendiente", "", ""]
+        writes, calls = [], []
+        self.assertEqual(process_queue(lambda r: [HEADERS, first, second] if r == "A1:F200" else [first],
+                                       lambda r,v: writes.append((r,v)), lambda: self.fail("Unexpected status call"),
+                                       lambda brand: calls.append(brand) or self.fixture_inbox()), 1)
+        self.assertEqual(calls, ["fliparas"])
+        self.assertEqual(writes[0][0], "D2:F2")
+        self.assertEqual(writes[0][1][0], "Completado")
+        with self.assertRaisesRegex(ValueError, "Operation not allowed"):
+            call_readonly("not-a-real-token", "mail_send_approved", {})
+        with self.assertRaisesRegex(ValueError, "Operation not allowed"):
+            call_readonly("not-a-real-token", "mail_list_messages", {"brand": "emmake", "limit": 10})
 
 if __name__ == "__main__":
     unittest.main()
