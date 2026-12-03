@@ -11,6 +11,7 @@ from crm_outbox import snapshot, draft_reference, prepare_result, receipt_refere
 from crm_reply import expected_reply, match_reply
 from crm_contact import gmail_contact, contact_result, valid_contact_args
 from crm_reviewed_send import reviewed_reference, verified_submission
+from crm_owner_dispatch import enqueue_one
 from drive_reviewed_pdf import PdfReference, validate_reference, ID
 from drive_pdf_preflight import fetch_with_google
 
@@ -362,6 +363,9 @@ def main():
     token = os.environ["MAIL_MANAGER_REMOTE_TOKEN"]
     local_token = os.environ.get("MAIL_MANAGER_LOCAL_TOKEN", "")
     allow_reviewed = os.environ.get("MAIL_CRM_REVIEWED_SEND_ENABLED") == "true"
+    allow_browser_dispatch = os.environ.get("MAIL_CRM_OWNER_AUTO_DISPATCH_ENABLED") == "true"
+    if allow_browser_dispatch and not allow_reviewed:
+        raise ValueError("Owner dispatch requires reviewed transport")
     if allow_reviewed and (not re.fullmatch(r"[a-f0-9]{64}", local_token) or local_token == token):
         raise ValueError("Independent local credential required")
     # Reuse the existing identity but mint a separate Drive read-only token.
@@ -387,6 +391,9 @@ def main():
         def commercial_read():
             return (request("GET", "A1:U1000", tab="\'Outreach Center\'", params={"valueRenderOption":"FORMULA"}).get("values", []),
                     request("GET", "A1:Q1000", tab="\'Clientes potenciales\'", params={"valueRenderOption":"FORMULA"}).get("values", []))
+        # Same existing serialized worker; no new timer or dispatch service.
+        if allow_browser_dispatch:
+            enqueue_one(read, write, commercial_read)
         print("CRM status requests processed:", process_queue(read, write, lambda: call_readonly(token, "mail_list_groups", {}),
               lambda brand: call_readonly(token, "mail_list_messages", {"brand": brand, "limit": INBOX_LIMIT}),
               lambda brand, uid, validity: call_readonly(token, "mail_read_message", {"brand": brand, "uid": uid, "uidValidity": validity}),
