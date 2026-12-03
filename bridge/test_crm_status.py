@@ -56,7 +56,7 @@ class TestBridge(unittest.TestCase):
             return [f"MM-20261203-{n:04d}", op, brand, "Pendiente", "", ""]
         valid = [job(3, "mail_list_messages", "fliparas"), job(4, "mail_list_messages", "iaempleado"), job(5, "mail_list_messages", "kairoseth")]
         invalid = [job(6, "mail_list_messages", "emmake"), job(7, "mail_read_message", "emmake"),
-                   job(8, "mail_prepare_draft", "kairoseth"), job(9, "mail_list_groups", "fliparas")]
+                   job(8, "mail_prepare_draft", "emmake"), job(9, "mail_list_groups", "fliparas")]
         self.assertEqual(list(pending_jobs([HEADERS] + valid + invalid)), list(enumerate(valid, 2)))
 
     def fixture_inbox(self):
