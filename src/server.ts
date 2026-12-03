@@ -6,6 +6,7 @@ import { probe } from './probe.ts';
 import { listMessages,readMessage } from './inbox.ts';
 import { Outbox,draftSchema,readOwnerApproval,executeApproved } from './outbox.ts';
 import { sendOne } from './send.ts';
+import { checkContact,contactSchema } from './contact-preflight.ts';
 import type { Mailbox } from './config.ts';
 
 const config=loadConfig(process.env.MAIL_MANAGER_CONFIG);
@@ -49,6 +50,9 @@ export function createServer(profile:'local'|'remote'='local') {
   server.registerTool('mail_get_receipt',{description:'Read the persistent submission state; SMTP acceptance is not delivery confirmation. Never automatically retry uncertain or sending states.',inputSchema:z.strictObject({id:z.uuid()}),annotations:{readOnlyHint:true}},async({id})=>{
     let box:Outbox|undefined;
     try{box=openOutbox();return reply(box.receipt(id));}catch{return failure();}finally{box?.close();}
+  });
+  server.registerTool('mail_check_contact',{description:'Read the exact recipient suppression and lead or recipient reservation in the shared Mail Manager ledger. No authorization, no send, no mutation.',inputSchema:contactSchema,annotations:{readOnlyHint:true}},async(input)=>{
+    try{if(process.env.MAIL_MANAGER_OUTBOX!=='/var/lib/mail-manager/outbox.sqlite')return failure();return reply(checkContact(process.env.MAIL_MANAGER_OUTBOX,input));}catch{return failure();}
   });
   if(profile==='local')server.registerTool('mail_send_approved',{description:'Submit exactly one owner-approved immutable draft. Requires independent root approval and enabled sending. Do not retry after an uncertain result.',inputSchema:z.strictObject({id:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}},async({id,digest})=>{
     let box:Outbox|undefined;
