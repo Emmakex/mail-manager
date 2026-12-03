@@ -1,6 +1,6 @@
 # Drive attachments and owner approval — staged implementation
 
-Goal: remove per-message SCP/SSH while preserving the existing reviewed-dispatch trust boundary. This change contains only the isolated, read-only Drive PDF retrieval primitive and offline tests. It does not configure credentials, create a public endpoint, write approval files or send mail.
+Goal: remove per-message SCP/SSH while preserving the existing reviewed-dispatch trust boundary. This change contains the isolated, read-only Drive PDF retrieval primitive, a one-shot connectivity preflight, and offline tests. It does not configure credentials, create a public endpoint, write approval files or send mail.
 
 ## Proposed stages
 
@@ -13,4 +13,16 @@ Goal: remove per-message SCP/SSH while preserving the existing reviewed-dispatch
 
 ## Current status
 
-The import helper is deliberately not called by the CRM bridge or mail transport. The injected session must be an authenticated dedicated Drive session; provisioning, the owner portal, broker, persistence and dispatch integration remain future work. Offline fixtures are synthetic and contain no customer data or deployment configuration.
+The import helper is deliberately not called by the CRM bridge or mail transport. The preflight creates a dedicated authenticated Drive read-only session, restricts token refresh to the fixed Google token endpoint, disables environment proxies and rejects redirects. Provisioning, the owner portal, broker, persistence and dispatch integration remain future work. Offline fixtures are synthetic and contain no customer data or deployment configuration.
+
+## Private connectivity preflight (not yet deployed)
+
+Use the existing Google Cloud environment, enable Drive API if required, and provision a dedicated service account with no project-wide roles or delegated user access. Share only the intended private attachment folder with the dedicated account as Viewer. Do not share My Drive or make the folder public. Keep its credentials separate from the Sheets worker. Review the organization's key policy; do not bypass restrictions or expose service-account keys in chat, Sheets or Git.
+
+The example unit uses a dynamic unprivileged user, read-only filesystem, a 90-second total timeout and systemd credentials. Install only after source review and CI. The trusted administrator supplies root-protected `/etc/mail-manager-drive/drive.json` and `/etc/mail-manager-drive/preflight.json` (mode 0600, directory 0700). The latter contains exactly these fields, populated privately with the verified document reference:
+
+```json
+{"folder_id":"folder_test_1234","file_id":"document_test_1234","filename":"profile.pdf","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":100}
+```
+
+These are synthetic placeholders, not actual file identifiers. The one-shot preflight downloads and verifies bytes in memory, logs only success and byte count or a generic failure, and does not create an approval, persist the PDF or send anything. Certify the installed Google authentication library and live permissions before integration. Test denied access outside the folder and revoked sharing. A successful preflight is not a certification of the browser approval path. No new persistent timer is required.
