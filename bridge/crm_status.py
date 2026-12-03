@@ -140,7 +140,7 @@ def call_readonly(token, operation, args):
     def rpc(method, params, ident):
         with requests.post(MCP_URL, headers=headers,
                            json={"jsonrpc": "2.0", "id": ident, "method": method, "params": params},
-                           timeout=(5, 20), allow_redirects=False, stream=True) as response:
+                           timeout=(5, 50), allow_redirects=False, stream=True) as response:
             if response.status_code != 200:
                 raise ValueError("MCP HTTP rejected")
             session = response.headers.get("Mcp-Session-Id")
