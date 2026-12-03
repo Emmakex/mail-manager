@@ -49,7 +49,7 @@ def token_request(request):
                        timeout=15, allow_redirects=False, **kwargs)
     return call
 
-def verify_with_google(info, folder_id, ref):
+def fetch_with_google(info, folder_id, ref):
     # Lazy imports keep offline tests independent of deployment dependencies.
     import requests
     from google.oauth2 import service_account
@@ -64,8 +64,10 @@ def verify_with_google(info, folder_id, ref):
                                auth_request=token_request(Request(session=refresh_session)),
                                max_refresh_attempts=0) as session:
             session.trust_env = False
-            pdf = fetch_reviewed_pdf(session, folder_id, ref)
-            return len(pdf)
+            return fetch_reviewed_pdf(session, folder_id, ref)
+
+def verify_with_google(info, folder_id, ref):
+    return len(fetch_with_google(info, folder_id, ref))
 
 def main():
     directory = Path(os.environ["CREDENTIALS_DIRECTORY"])
