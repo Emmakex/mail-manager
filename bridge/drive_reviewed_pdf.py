@@ -96,16 +96,21 @@ def fetch_reviewed_pdf(session, folder_id, ref):
         meta = json.loads(raw)
     except (ValueError, UnicodeError):
         raise ValueError("Invalid Drive metadata") from None
-    if not isinstance(meta, dict) or (
-        meta.get("id") != ref.file_id
-        or meta.get("name") != ref.filename
-        or meta.get("mimeType") != "application/pdf"
-        or meta.get("trashed") is not False
-        or meta.get("parents") != [folder_id]
-        or meta.get("size") != str(ref.size)
-        or meta.get("sha256Checksum") != ref.sha256
-    ):
-        raise ValueError("Drive metadata does not match reviewed attachment")
+    if not isinstance(meta, dict):
+        raise ValueError("Invalid Drive metadata")
+    checks = {
+        "id": meta.get("id") == ref.file_id,
+        "name": meta.get("name") == ref.filename,
+        "mimeType": meta.get("mimeType") == "application/pdf",
+        "trashed": meta.get("trashed") is False,
+        "parents": meta.get("parents") == [folder_id],
+        "size": meta.get("size") == str(ref.size),
+        "sha256Checksum": meta.get("sha256Checksum") == ref.sha256,
+    }
+    mismatches = [field for field, valid in checks.items() if not valid]
+    if mismatches:
+        # Field names only. Never log the actual metadata or private IDs.
+        raise ValueError("Drive metadata does not match reviewed attachment: " + ",".join(mismatches))
     pdf = _read(session, url, {"alt": "media", "supportsAllDrives": "true"}, ref.size)
     if len(pdf) != ref.size or not pdf.startswith(b"%PDF-"):
         raise ValueError("Invalid PDF bytes")
