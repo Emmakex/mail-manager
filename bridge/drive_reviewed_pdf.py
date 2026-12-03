@@ -1,0 +1,84 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+"""Bounded read-only Drive PDF import primitive. No approval or send capability."""
+import hashlib
+import hmac
+import json
+import re
+from dataclasses import dataclass
+
+MAX_PDF = 5 * 1024 * 1024
+MAX_METADATA = 32 * 1024
+DRIVE_BASE = "https://www.googleapis.com/drive/v3/files/"
+ID = re.compile(r"[A-Za-z0-9_-]{10,150}")
+HASH = re.compile(r"[a-f0-9]{64}")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.pdf")
+
+@dataclass(frozen=True)
+class PdfReference:
+    file_id: str
+    filename: str
+    sha256: str
+    size: int
+
+def validate_reference(ref, folder_id):
+    if not isinstance(ref, PdfReference):
+        raise ValueError("Invalid attachment reference")
+    for value, pattern in ((ref.file_id, ID), (folder_id, ID),
+                           (ref.filename, NAME), (ref.sha256, HASH)):
+        if not isinstance(value, str) or not pattern.fullmatch(value):
+            raise ValueError("Invalid attachment reference")
+    if type(ref.size) is not int or not 5 <= ref.size <= MAX_PDF:
+        raise ValueError("Invalid attachment size")
+    if ref.file_id == folder_id:
+        raise ValueError("Attachment is not a file")
+
+def _read(session, url, params, limit):
+    # The caller supplies a dedicated least-privilege authenticated session.
+    # No redirects or user-provided URL; bounded body even with missing length.
+    with session.get(url, params=params, stream=True, allow_redirects=False,
+                     timeout=(5, 15)) as response:
+        if response.status_code != 200:
+            raise ValueError("Drive request rejected")
+        declared = response.headers.get("Content-Length")
+        if declared is not None:
+            if not declared.isascii() or not declared.isdecimal() or len(declared) > 10 or int(declared) > limit:
+                raise ValueError("Drive response exceeds limit")
+        body = bytearray()
+        for chunk in response.iter_content(chunk_size=65536):
+            if len(body) + len(chunk) > limit:
+                raise ValueError("Drive response exceeds limit")
+            body.extend(chunk)
+        return bytes(body)
+
+def fetch_reviewed_pdf(session, folder_id, ref):
+    """Return exact reviewed bytes only; does not stage, approve or dispatch.
+
+    folder_id must come from trusted server configuration, never the CRM.
+    ref must be bound to the reviewed draft by the future approval service.
+    """
+    validate_reference(ref, folder_id)
+    url = DRIVE_BASE + ref.file_id
+    raw = _read(session, url, {
+        "fields": "id,name,mimeType,size,sha256Checksum,parents,trashed",
+        "supportsAllDrives": "true",
+    }, MAX_METADATA)
+    try:
+        meta = json.loads(raw)
+    except (ValueError, UnicodeError):
+        raise ValueError("Invalid Drive metadata") from None
+    if not isinstance(meta, dict) or (
+        meta.get("id") != ref.file_id
+        or meta.get("name") != ref.filename
+        or meta.get("mimeType") != "application/pdf"
+        or meta.get("trashed") is not False
+        or meta.get("parents") != [folder_id]
+        or meta.get("size") != str(ref.size)
+        or meta.get("sha256Checksum") != ref.sha256
+    ):
+        raise ValueError("Drive metadata does not match reviewed attachment")
+    pdf = _read(session, url, {"alt": "media", "supportsAllDrives": "true"}, ref.size)
+    if len(pdf) != ref.size or not pdf.startswith(b"%PDF-"):
+        raise ValueError("Invalid PDF bytes")
+    if not hmac.compare_digest(hashlib.sha256(pdf).hexdigest(), ref.sha256):
+        raise ValueError("Attachment digest mismatch")
+    return pdf
