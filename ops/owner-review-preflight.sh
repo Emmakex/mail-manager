@@ -29,7 +29,8 @@ free_port() {
   [ -z "$output" ]
 }
 node_ok() {
-  [ -x "$1" ] && "$1" -e 'const {DatabaseSync}=require("node:sqlite"); const d=new DatabaseSync(":memory:");d.close();process.exit(/^24\\./.test(process.versions.node)?0:1)'
+  node_trusted "$1" && [ -x "$1" ] &&
+  env -i PATH=/usr/local/bin:/usr/bin:/bin LC_ALL=C "$1" -e 'const {DatabaseSync}=require("node:sqlite"); const d=new DatabaseSync(":memory:");d.close();process.exit(process.versions.node.split(".")[0]==="24"?0:1)'
 }
 node_trusted() {
   local p
@@ -59,7 +60,9 @@ unit_available() {
 }
 reader_identity() {
   # Compare service account identities locally, never print either email or key.
-  /usr/bin/python3 -B - <<'PY'
+  private_file /etc/mail-crm/google.json && private_file /etc/mail-manager-owner-portal/drive.json || return 1
+  protected_dir /etc/mail-manager-owner-portal || return 1
+  /usr/bin/python3 -I -B - <<'PY'
 import json
 from pathlib import Path
 a=Path("/etc/mail-crm/google.json")
@@ -79,7 +82,7 @@ report "Node 24 + SQLite at /usr/bin/node" node_ok /usr/bin/node
 report "Node 24 + SQLite at /usr/local/bin/node" node_ok /usr/local/bin/node
 report "Trusted /usr/bin/node ownership" node_trusted /usr/bin/node
 report "Trusted /usr/local/bin/node ownership" node_trusted /usr/local/bin/node
-report "Python Google auth and requests" /usr/bin/python3 -B -c 'import requests,google.oauth2.id_token,google.oauth2.service_account,google.auth.transport.requests'
+report "Python Google auth and requests" /usr/bin/python3 -I -B -c 'import requests,google.oauth2.id_token,google.oauth2.service_account,google.auth.transport.requests'
 report "Production mail service active" unit_active mail-manager-local.service
 report "Remote mail service active" unit_active mail-manager-remote.service
 report "CRM timer active" unit_active mail-crm-status.timer
@@ -101,6 +104,8 @@ report "Drive identity distinct from CRM writer (local comparison only)" reader_
 report "Broker verification config present" private_file /etc/mail-manager/owner-review.json
 report "Portal unit installed" unit_available mail-manager-owner-portal.service
 report "Broker socket unit installed" unit_available mail-manager-owner-broker.socket
+printf 'Installed Mail Manager and CRM unit names (no configuration):\n'
+systemctl list-unit-files 'mail-manager*' 'mail-crm*' --no-legend --no-pager 2>/dev/null | awk '{print $1, $2}' || true
 printf 'Proxy types (binary presence only):\n'
 for proxy in nginx caddy apache2; do report "$proxy" command -v "$proxy"; done
 printf 'PENDING live identity/ACL/WAL/proxy and internal SMTP certification; no assumptions.\n'
