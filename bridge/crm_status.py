@@ -12,6 +12,7 @@ from crm_reply import expected_reply, match_reply
 from crm_contact import gmail_contact, contact_result, valid_contact_args
 from crm_reviewed_send import reviewed_reference, verified_submission
 from crm_owner_dispatch import enqueue_one
+from crm_owner_reconcile import reconcile_one
 from drive_reviewed_pdf import PdfReference, validate_reference, ID
 from drive_pdf_preflight import fetch_with_google
 
@@ -364,8 +365,9 @@ def main():
     local_token = os.environ.get("MAIL_MANAGER_LOCAL_TOKEN", "")
     allow_reviewed = os.environ.get("MAIL_CRM_REVIEWED_SEND_ENABLED") == "true"
     allow_browser_dispatch = os.environ.get("MAIL_CRM_OWNER_AUTO_DISPATCH_ENABLED") == "true"
-    if allow_browser_dispatch and not allow_reviewed:
-        raise ValueError("Owner dispatch requires reviewed transport")
+    allow_browser_reconcile = os.environ.get("MAIL_CRM_OWNER_AUTO_RECONCILE_ENABLED") == "true"
+    if (allow_browser_dispatch or allow_browser_reconcile) and not allow_reviewed:
+        raise ValueError("Owner workflow requires reviewed transport")
     if allow_reviewed and (not re.fullmatch(r"[a-f0-9]{64}", local_token) or local_token == token):
         raise ValueError("Independent local credential required")
     # Reuse the existing identity but mint a separate Drive read-only token.
@@ -391,6 +393,14 @@ def main():
         def commercial_read():
             return (request("GET", "A1:U1000", tab="\'Outreach Center\'", params={"valueRenderOption":"FORMULA"}).get("values", []),
                     request("GET", "A1:Q1000", tab="\'Clientes potenciales\'", params={"valueRenderOption":"FORMULA"}).get("values", []))
+        def follow_read():
+            return request("GET", "A1:N1000", tab="\'Seguimiento\'", params={"valueRenderOption":"FORMULA"}).get("values", [])
+        def batch_reconcile(changes):
+            endpoint = "https://sheets.googleapis.com/v4/spreadsheets/" + sheet_id + "/values:batchUpdate"
+            response = session.request("POST", endpoint, timeout=(5, 20), allow_redirects=False,
+                json={"valueInputOption":"RAW", "data":changes})
+            if response.status_code != 200:
+                raise ValueError("Reconciliation batch not confirmed")
         # Same existing serialized worker; no new timer or dispatch service.
         if allow_browser_dispatch:
             enqueue_one(read, write, commercial_read)
@@ -403,6 +413,9 @@ def main():
               lambda args: call_readonly(token, "mail_check_contact", args),
               (lambda args: call_local_send(local_token, args, enabled=True)) if allow_reviewed else None,
               (lambda raw: check_drive_attachment(raw, folder, lambda ref: fetch_with_google(info, folder, ref))) if allow_drive else None))
+        if allow_browser_reconcile:
+            reconcile_one(read, commercial_read, follow_read, batch_reconcile,
+                          lambda ident: call_readonly(token, "mail_get_receipt", {"id":ident}))
 
 if __name__ == "__main__":
     try:
