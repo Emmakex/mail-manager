@@ -1,0 +1,38 @@
+# Example only: provision dedicated identity, credentials and read-only access first.
+[Unit]
+Description=Private owner approval browser portal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=mail-owner-review
+Group=mail-owner-review
+WorkingDirectory=/opt/mail-manager
+ExecStart=/usr/bin/node /opt/mail-manager/ops/owner-review-portal.ts
+LoadCredential=network.json:/etc/mail-manager-owner-portal/network.json
+LoadCredential=oauth.json:/etc/mail-manager-owner-portal/oauth.json
+LoadCredential=signing.pem:/etc/mail-manager-owner-portal/signing.pem
+LoadCredential=catalog.json:/etc/mail-manager-owner-portal/catalog.json
+LoadCredential=drive-folder.json:/etc/mail-manager-owner-portal/drive-folder.json
+LoadCredential=drive.json:/etc/mail-manager-owner-portal/drive.json
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+UMask=0077
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+MemoryMax=192M
+TasksMax=32
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+
+[Install]
+WantedBy=multi-user.target

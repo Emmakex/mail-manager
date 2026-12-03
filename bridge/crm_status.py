@@ -11,6 +11,8 @@ from crm_outbox import snapshot, draft_reference, prepare_result, receipt_refere
 from crm_reply import expected_reply, match_reply
 from crm_contact import gmail_contact, contact_result, valid_contact_args
 from crm_reviewed_send import reviewed_reference, verified_submission
+from crm_owner_dispatch import enqueue_one
+from crm_owner_reconcile import reconcile_one
 from drive_reviewed_pdf import PdfReference, validate_reference, ID
 from drive_pdf_preflight import fetch_with_google
 
@@ -259,6 +261,18 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
         except Exception:
             status = "Error"
             result = ("Envío no confirmado; consultar recibo y revisar aprobación local. Nunca repetir automáticamente." if job[1] == "mail_send_approved" else "Reserva no confirmada; revisar referencia, cambios o reserva existente. No reenviar ni repetir automáticamente." if job[1] == "mail_prepare_draft" else "PDF no verificado; revisar acceso de lectura, carpeta, tamaño y SHA-256." if job[1] == "mail_check_attachment" else "Consulta MCP fallida; revisar servicio y credenciales en OVH")
+        if status == "Error" and job[1] == "mail_send_approved":
+            # Preserve the preparation reference even on a failed or ambiguous
+            # attempt, so unrelated exact drafts do not inherit an unknown job.
+            try:
+                ref = json.loads(job[4])
+                preparation = ref.get("preparation", ref.get("preparacion"))
+                if matches(r"MM-[0-9]{8}-[0-9]{4,8}", preparation):
+                    result = json.dumps({"estado":"dispatch_not_confirmed","preparacion":preparation,
+                                         "requiere_revision":True,"no_reintentar":True,
+                                         "mensaje":result}, ensure_ascii=False, separators=(",",":"))
+            except (ValueError,TypeError,AttributeError):
+                pass
         # Do not overwrite an altered/moved row. Sheets has no atomic CAS.
         current = read(f"A{number}:F{number}")
         if len(current) != 1 or row6(current[0]) != job:
@@ -362,6 +376,10 @@ def main():
     token = os.environ["MAIL_MANAGER_REMOTE_TOKEN"]
     local_token = os.environ.get("MAIL_MANAGER_LOCAL_TOKEN", "")
     allow_reviewed = os.environ.get("MAIL_CRM_REVIEWED_SEND_ENABLED") == "true"
+    allow_browser_dispatch = os.environ.get("MAIL_CRM_OWNER_AUTO_DISPATCH_ENABLED") == "true"
+    allow_browser_reconcile = os.environ.get("MAIL_CRM_OWNER_AUTO_RECONCILE_ENABLED") == "true"
+    if (allow_browser_dispatch or allow_browser_reconcile) and not allow_reviewed:
+        raise ValueError("Owner workflow requires reviewed transport")
     if allow_reviewed and (not re.fullmatch(r"[a-f0-9]{64}", local_token) or local_token == token):
         raise ValueError("Independent local credential required")
     # Reuse the existing identity but mint a separate Drive read-only token.
@@ -387,6 +405,17 @@ def main():
         def commercial_read():
             return (request("GET", "A1:U1000", tab="\'Outreach Center\'", params={"valueRenderOption":"FORMULA"}).get("values", []),
                     request("GET", "A1:Q1000", tab="\'Clientes potenciales\'", params={"valueRenderOption":"FORMULA"}).get("values", []))
+        def follow_read():
+            return request("GET", "A1:N1000", tab="\'Seguimiento\'", params={"valueRenderOption":"FORMULA"}).get("values", [])
+        def batch_reconcile(changes):
+            endpoint = "https://sheets.googleapis.com/v4/spreadsheets/" + sheet_id + "/values:batchUpdate"
+            response = session.request("POST", endpoint, timeout=(5, 20), allow_redirects=False,
+                json={"valueInputOption":"RAW", "data":changes})
+            if response.status_code != 200:
+                raise ValueError("Reconciliation batch not confirmed")
+        # Same existing serialized worker; no new timer or dispatch service.
+        if allow_browser_dispatch:
+            enqueue_one(read, write, commercial_read)
         print("CRM status requests processed:", process_queue(read, write, lambda: call_readonly(token, "mail_list_groups", {}),
               lambda brand: call_readonly(token, "mail_list_messages", {"brand": brand, "limit": INBOX_LIMIT}),
               lambda brand, uid, validity: call_readonly(token, "mail_read_message", {"brand": brand, "uid": uid, "uidValidity": validity}),
@@ -396,6 +425,9 @@ def main():
               lambda args: call_readonly(token, "mail_check_contact", args),
               (lambda args: call_local_send(local_token, args, enabled=True)) if allow_reviewed else None,
               (lambda raw: check_drive_attachment(raw, folder, lambda ref: fetch_with_google(info, folder, ref))) if allow_drive else None))
+        if allow_browser_reconcile:
+            reconcile_one(read, commercial_read, follow_read, batch_reconcile,
+                          lambda ident: call_readonly(token, "mail_get_receipt", {"id":ident}))
 
 if __name__ == "__main__":
     try:
