@@ -2,8 +2,9 @@
 import nodemailer from 'nodemailer';
 import type { Mailbox } from './config.ts';
 import type { Draft } from './outbox.ts';
+import type { Presentation } from './reviewed-send.ts';
 
-export async function sendOne(mailbox:Mailbox,password:string,draft:Draft,messageId:string){
+export async function sendOne(mailbox:Mailbox,password:string,draft:Draft,messageId:string,presentation?:Presentation){
   if(draft.from!==mailbox.address)throw Error('Sender mismatch');
   const smtp=nodemailer.createTransport({
     host:mailbox.smtpHost,port:mailbox.smtpPort,secure:mailbox.smtpPort===465,
@@ -15,7 +16,7 @@ export async function sendOne(mailbox:Mailbox,password:string,draft:Draft,messag
   const timer=setTimeout(()=>smtp.close(),45000);
   try{
     const info=await smtp.sendMail({from:mailbox.address,to:draft.to,subject:draft.subject,
-      text:draft.body,messageId,envelope:{from:mailbox.address,to:[draft.to]},
+      text:draft.body,...(presentation?{html:presentation.html,...(presentation.attachment?{attachments:[{filename:presentation.attachment.filename,content:presentation.attachment.content,contentType:'application/pdf'}]}:{})}:{}),messageId,envelope:{from:mailbox.address,to:[draft.to]},
       disableFileAccess:true,disableUrlAccess:true});
     return info.accepted.length===1&&String(info.accepted[0]).toLowerCase()===draft.to.toLowerCase()&&info.rejected.length===0;
   }finally{clearTimeout(timer);smtp.close();}
