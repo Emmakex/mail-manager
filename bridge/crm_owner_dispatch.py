@@ -76,7 +76,7 @@ def prior_dispatch(rows, preparation, brand, ident):
 
 def candidate(rows, commercial_read, stage_read, now):
     """Return one exact job, or None. No write/send. Do not repair rejected rows."""
-    if len(rows) >= 200:
+    if not rows or rows[0] != ["ID solicitud", "Operación", "Marca", "Estado", "Resultado (sin contenido de correos)", "Fecha UTC"] or len(rows) >= 200:
         return None
     for raw in rows[1:]:
         r = padded(raw, 6)
