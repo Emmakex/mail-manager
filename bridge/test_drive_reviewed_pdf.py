@@ -121,5 +121,21 @@ class DriveReviewedPdfTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid PDF bytes"):
             fetch_reviewed_pdf(s, FOLDER, ref)
 
+    def test_api_error_diagnostic_does_not_expose_raw_message(self):
+        body = json.dumps({"error":{"status":"PERMISSION_DENIED",
+            "message":"private identifier and token",
+            "errors":[{"reason":"accessNotConfigured"},{"reason":"private-secret"}],
+            "details":[{"reason":"SERVICE_DISABLED","metadata":{"consumer":"private-project"}}]}}).encode()
+        response = Response(body, status=403)
+        with self.assertRaises(ValueError) as ctx:
+            fetch_reviewed_pdf(Session(response), FOLDER, REF)
+        self.assertEqual(str(ctx.exception),
+            "Drive metadata rejected: HTTP 403; reason=PERMISSION_DENIED,SERVICE_DISABLED,accessNotConfigured")
+        self.assertTrue(response.closed)
+
+    def test_non_json_error_is_safe(self):
+        with self.assertRaisesRegex(ValueError, "HTTP 404; reason=unknown"):
+            fetch_reviewed_pdf(Session(Response(b"private data", status=404)), FOLDER, REF)
+
 if __name__ == "__main__":
     unittest.main()
