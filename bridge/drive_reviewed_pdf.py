@@ -32,13 +32,43 @@ def validate_reference(ref, folder_id):
     if ref.file_id == folder_id:
         raise ValueError("Attachment is not a file")
 
+SAFE_REASONS = {
+    "accessNotConfigured", "SERVICE_DISABLED", "PERMISSION_DENIED",
+    "insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+    "insufficientFilePermissions", "fileNotFound", "notFound",
+    "authError", "UNAUTHENTICATED", "forbidden", "invalidParameter",
+    "badRequest", "INVALID_ARGUMENT", "rateLimitExceeded", "userRateLimitExceeded",
+    "quotaExceeded", "RESOURCE_EXHAUSTED", "backendError", "INTERNAL"
+}
+
+def rejected_request(response, phase):
+    """Only numeric HTTP status and fixed allowlisted reasons leave the API."""
+    reasons = set()
+    try:
+        body = bytearray()
+        for chunk in response.iter_content(chunk_size=4096):
+            if len(body) + len(chunk) > MAX_METADATA:
+                break
+            body.extend(chunk)
+        else:
+            error = json.loads(body).get("error", {})
+            items = [error.get("status")]
+            for key in ("errors", "details"):
+                if isinstance(error.get(key), list):
+                    items.extend(x.get("reason") for x in error[key] if isinstance(x, dict))
+            reasons = {x for x in items if isinstance(x, str) and x in SAFE_REASONS}
+    except Exception:
+        pass
+    return ValueError("Drive " + phase + " rejected: HTTP " + str(int(response.status_code))
+                      + "; reason=" + (",".join(sorted(reasons)) or "unknown"))
+
 def _read(session, url, params, limit):
     # The caller supplies a dedicated least-privilege authenticated session.
     # No redirects or user-provided URL; bounded body even with missing length.
     with session.get(url, params=params, stream=True, allow_redirects=False,
                      timeout=(5, 15)) as response:
         if response.status_code != 200:
-            raise ValueError("Drive request rejected")
+            raise rejected_request(response, "download" if params.get("alt") == "media" else "metadata")
         declared = response.headers.get("Content-Length")
         if declared is not None:
             if not declared.isascii() or not declared.isdecimal() or len(declared) > 10 or int(declared) > limit:
