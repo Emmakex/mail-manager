@@ -1,5 +1,14 @@
 # Mail Manager
 
+<!-- emmakex-portfolio-overview:v1 -->
+> **EN:** Self-hosted multi-mailbox communication gateway with authenticated MCP and human-reviewed outreach.
+>
+> **ES:** Gateway multibuzón autogestionado con MCP autenticado y revisión humana de comunicaciones.
+
+[Public portfolio](https://github.com/Emmakex/Emmakex/blob/main/docs/PORTFOLIO.md) · [Documentation standard](https://github.com/Emmakex/Emmakex/blob/main/docs/DOCUMENTATION_STANDARD.md)
+<!-- /emmakex-portfolio-overview -->
+
+
 Independent self-hosted multi-mailbox gateway using IMAP and SMTP, with an authenticated MCP interface. It supports human-reviewed commercial communications and response tracking in an external CRM.
 
 Copyright (c) 2026 Eduardo Yauri. All rights reserved. See [LICENSE](LICENSE).
