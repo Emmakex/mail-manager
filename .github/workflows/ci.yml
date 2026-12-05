@@ -31,6 +31,11 @@ jobs:
           bash -n ops/ovh-mail-consent-install.sh
           git fetch --no-tags --depth=1 origin 249c1e47b7d1b8065a99aeb7a451fe4aae6a9e2e
           bash ops/ovh-mail-consent-install.sh --check-only
+      - name: Validate pinned private owner installer staging
+        run: |
+          bash -n ops/ovh-mail-owner-private-install.sh
+          git fetch --no-tags --depth=1 origin ae8a4baddf72a96559a9b4c6c9ddf124f5abc0e9
+          bash ops/ovh-mail-owner-private-install.sh --check-only
       - run: npm run check
       - run: npm test
       - name: Recovery operator syntax check
