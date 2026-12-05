@@ -36,7 +36,7 @@ jobs:
       - name: Recovery operator syntax check
         run: bash -n ops/ovh-keycloak-admin-recovery.sh
       - name: Operator migration syntax check
-        run: python3 -m py_compile ops/ovh-mail-prepare-scope.py ops/mail_prepare_scope.py
+        run: python3 -m py_compile ops/ovh-mail-prepare-scope.py ops/mail_prepare_scope.py ops/ovh-mail-admin-cleanup.py
       - name: CRM bridge offline unit tests
         run: python3 -m unittest discover -s bridge -p 'test_*.py'
       - name: Production dependency audit
