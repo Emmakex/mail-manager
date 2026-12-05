@@ -69,20 +69,47 @@ def main():
             return res.status,payload
     STAGE="ADMIN_AUTHENTICATION"
     password=getpass.getpass("Temporary recovery password (local only): ")
-    require(bool(password),"password required")
+    if not password:
+        print("ADMIN_PASSWORD_EMPTY",flush=True)
+        raise ValueError("password required")
     def login():
         return send("/realms/master/protocol/openid-connect/token","POST",fields={"grant_type":"password","client_id":"admin-cli","username":USERNAME,"password":password})
     def authenticate():
         status,payload=login()
-        require(status==200 and isinstance(payload,dict),"admin login rejected")
+        print("ADMIN_TOKEN_HTTP="+str(status),flush=True)
+        if status!=200 or not isinstance(payload,dict):
+            code=payload.get("error") if isinstance(payload,dict) else None
+            desc=payload.get("error_description") if isinstance(payload,dict) else None
+            known=("invalid_grant","invalid_client","unauthorized_client","invalid_request","invalid_scope","invalid_target","access_denied","server_error","temporarily_unavailable")
+            reasons={"invalid user credentials":"INVALID_USER_CREDENTIALS",
+                     "account is not fully set up":"ACCOUNT_SETUP_REQUIRED",
+                     "account disabled":"ACCOUNT_DISABLED",
+                     "account temporarily disabled":"ACCOUNT_TEMPORARILY_DISABLED",
+                     "client not allowed for direct access grants":"DIRECT_GRANT_DISABLED",
+                     "invalid client or invalid client credentials":"INVALID_CLIENT_CREDENTIALS",
+                     "ssl required":"SSL_REQUIRED"}
+            print("ADMIN_AUTH_OAUTH_ERROR="+(code if isinstance(code,str) and code in known else "UNCLASSIFIED"),flush=True)
+            print("ADMIN_AUTH_REASON="+reasons.get(desc.lower().strip() if isinstance(desc,str) else "","UNCLASSIFIED"),flush=True)
+            raise ValueError("admin login rejected")
         token=payload.get("access_token")
-        require(isinstance(token,str) and len(token)<32768 and len(token.split("."))==3,"invalid admin token")
+        valid=isinstance(token,str) and len(token)<32768 and len(token.split("."))==3
+        print("ADMIN_TOKEN_FORMAT_"+("OK" if valid else "MISMATCH"),flush=True)
+        require(valid,"invalid admin token")
         part=token.split(".")[1]
         claims=json.loads(base64.urlsafe_b64decode(part+"="*(-len(part)%4)))
-        # Subject is bound to the exact DB identity and independently checked via authenticated API.
-        require(claims.get("sub")==target and claims.get("azp")=="admin-cli","unexpected admin subject")
-        status,users=send(PREFIX+"?username="+USERNAME+"&exact=true",token=token)
-        require(status==200 and isinstance(users,list) and len(users)==1 and users[0].get("id")==target and users[0].get("username")==USERNAME and users[0].get("enabled") is True,"admin identity mismatch")
+        require(isinstance(claims,dict),"invalid claims")
+        # No raw token, subject, username, response or secret is emitted.
+        subject_ok=claims.get("sub")==target
+        client_ok=claims.get("azp")=="admin-cli"
+        print("ADMIN_TOKEN_SUBJECT_"+("OK" if subject_ok else "MISMATCH"),flush=True)
+        print("ADMIN_TOKEN_CLIENT_"+("OK" if client_ok else "MISMATCH"),flush=True)
+        require(subject_ok and client_ok,"unexpected admin subject or client")
+        # Lookup by exact ID rather than relying on search behavior or pagination.
+        status,user=send(PREFIX+"/"+target,token=token)
+        print("ADMIN_EXACT_USER_HTTP="+str(status),flush=True)
+        identity_ok=status==200 and isinstance(user,dict) and user.get("id")==target and user.get("username")==USERNAME and user.get("enabled") is True
+        print("ADMIN_EXACT_USER_"+("OK" if identity_ok else "MISMATCH"),flush=True)
+        require(identity_ok,"admin identity mismatch")
         return token
     token=authenticate()
     def verify_mail(token):
