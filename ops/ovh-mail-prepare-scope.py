@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.parse
+import urllib.error
 import urllib.request
 from mail_prepare_scope import plan_prepare_scope,apply_prepare_scope,require
 
@@ -102,10 +103,40 @@ def main():
     require(bool(user) and bool(password),"missing administrator credentials")
     data=urllib.parse.urlencode(dict(grant_type="password",client_id="admin-cli",username=user,password=password)).encode()
     req=urllib.request.Request(BASE+"/realms/master/protocol/openid-connect/token",data=data)
-    with op.open(req,timeout=15) as result:
-        body=result.read(65537)
-        require(len(body)<=65536 and result.status==200,"admin authentication unavailable")
-        token=json.loads(body)["access_token"]
+    try:
+        with op.open(req,timeout=15) as result:
+            body=result.read(65537)
+            require(len(body)<=65536 and result.status==200,"admin authentication unavailable")
+            token=json.loads(body)["access_token"]
+    except urllib.error.HTTPError as exc:
+        # Fixed allowlist only. Never print raw provider responses or credentials.
+        with exc:
+            raw=exc.read(16385)
+            try:
+                payload=json.loads(raw) if len(raw)<=16384 else {}
+                if not isinstance(payload,dict): payload={}
+            except (ValueError,UnicodeError):
+                payload={}
+            code=payload.get("error")
+            known=("invalid_grant","invalid_client","unauthorized_client","invalid_request",
+                   "invalid_target","invalid_scope","access_denied","server_error","temporarily_unavailable")
+            code=code if isinstance(code,str) and code in known else "UNCLASSIFIED"
+            desc=payload.get("error_description")
+            desc=desc.lower().strip() if isinstance(desc,str) else ""
+            reasons={"invalid user credentials":"INVALID_USER_CREDENTIALS",
+                     "account is not fully set up":"ACCOUNT_SETUP_REQUIRED",
+                     "account disabled":"ACCOUNT_DISABLED",
+                     "account temporarily disabled":"ACCOUNT_TEMPORARILY_DISABLED",
+                     "client not allowed for direct access grants":"DIRECT_GRANT_DISABLED",
+                     "invalid client or invalid client credentials":"INVALID_CLIENT_CREDENTIALS",
+                     "invalid client credentials":"INVALID_CLIENT_CREDENTIALS",
+                     "client not enabled":"CLIENT_DISABLED",
+                     "ssl required":"SSL_REQUIRED",
+                     "invalid resource":"INVALID_RESOURCE"}
+            print("ADMIN_AUTH_HTTP="+str(exc.code),flush=True)
+            print("ADMIN_AUTH_OAUTH_ERROR="+code,flush=True)
+            print("ADMIN_AUTH_REASON="+reasons.get(desc,"UNCLASSIFIED"),flush=True)
+        raise
     del password,data,req,body
     def admin(method,path,data=None):
         require(path.startswith("/admin/realms/mail-manager/"),"admin path denied")
