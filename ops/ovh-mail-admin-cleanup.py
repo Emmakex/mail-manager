@@ -52,9 +52,10 @@ def main():
     require("PRIVATE KEY" not in pem,"CA only")
     op=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=ssl.create_default_context(cadata=pem)),shared["NoRedirect"]())
     def send(path,method="GET",token=None,fields=None):
-        require(path in ("/realms/master/protocol/openid-connect/token",PREFIX+"/"+target,PREFIX+"?username="+USERNAME+"&exact=true") or (method=="GET" and path.startswith("/admin/realms/mail-manager/")),"unexpected API path")
+        require(path in ("/realms/master/protocol/openid-connect/token",PREFIX+"/"+target,PREFIX+"?username="+USERNAME+"&exact=true",PREFIX+"/"+target+"/sessions") or (method=="GET" and path.startswith("/admin/realms/mail-manager/")),"unexpected API path")
         require(method in ("GET","POST","DELETE"),"unexpected method")
         if method=="DELETE": require(path==PREFIX+"/"+target,"delete denied")
+        if path.endswith("/sessions"): require(method=="GET","sessions read-only")
         headers={"Authorization":"Bearer "+token} if token else {}
         req=urllib.request.Request(BASE+path,method=method,headers=headers,data=urllib.parse.urlencode(fields).encode() if fields is not None else None)
         try: res=op.open(req,timeout=15)
@@ -99,11 +100,26 @@ def main():
         claims=json.loads(base64.urlsafe_b64decode(part+"="*(-len(part)%4)))
         require(isinstance(claims,dict),"invalid claims")
         # No raw token, subject, username, response or secret is emitted.
-        subject_ok=claims.get("sub")==target
         client_ok=claims.get("azp")=="admin-cli"
-        print("ADMIN_TOKEN_SUBJECT_"+("OK" if subject_ok else "MISMATCH"),flush=True)
         print("ADMIN_TOKEN_CLIENT_"+("OK" if client_ok else "MISMATCH"),flush=True)
-        require(subject_ok and client_ok,"unexpected admin subject or client")
+        require(client_ok,"unexpected admin client")
+        # Keycloak 26 admin-cli uses lightweight access tokens. Missing sub is
+        # supported, but a present, different sub is never accepted.
+        if "sub" in claims:
+            require(claims["sub"]==target,"unexpected admin subject")
+            print("ADMIN_TOKEN_SUBJECT_OK",flush=True)
+        else:
+            print("ADMIN_LIGHTWEIGHT_TOKEN_SUBJECT_OMITTED",flush=True)
+        sid=claims.get("sid")
+        require(uuid(sid),"missing or invalid admin session")
+        require("session_state" not in payload or payload["session_state"]==sid,"token response session mismatch")
+        status,sessions=send(PREFIX+"/"+target+"/sessions",token=token)
+        require(status==200 and isinstance(sessions,list),"admin session lookup rejected")
+        matched=[v for v in sessions if isinstance(v,dict) and v.get("id")==sid]
+        require(len(matched)==1,"exact admin session not found")
+        session=matched[0]
+        require(session.get("userId")==target and session.get("username")==USERNAME and isinstance(session.get("clients"),dict) and "admin-cli" in session["clients"].values(),"admin session identity mismatch")
+        print("ADMIN_TOKEN_SESSION_BOUND_TO_EXACT_USER_OK",flush=True)
         # Lookup by exact ID rather than relying on search behavior or pagination.
         status,user=send(PREFIX+"/"+target,token=token)
         print("ADMIN_EXACT_USER_HTTP="+str(status),flush=True)
