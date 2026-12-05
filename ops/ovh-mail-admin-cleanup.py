@@ -2,6 +2,9 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 """Remove only the temporary recovery user, via private TLS Admin API."""
 import base64
+import hashlib
+import hmac
+import time
 import getpass
 import json
 import os
@@ -15,6 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from mail_prepare_scope import require,uuid,verify_identity,verify_client,scope_inventory
+from mail_admin_identity import verify_admin_identity
 
 USERNAME="mail-manager-recovery"
 PREFIX="/admin/realms/master/users"
@@ -74,7 +78,7 @@ def main():
         print("ADMIN_PASSWORD_EMPTY",flush=True)
         raise ValueError("password required")
     def login():
-        return send("/realms/master/protocol/openid-connect/token","POST",fields={"grant_type":"password","client_id":"admin-cli","username":USERNAME,"password":password})
+        return send("/realms/master/protocol/openid-connect/token","POST",fields={"grant_type":"password","client_id":"admin-cli","username":USERNAME,"password":password,"scope":"openid"})
     def authenticate():
         status,payload=login()
         print("ADMIN_TOKEN_HTTP="+str(status),flush=True)
@@ -99,31 +103,21 @@ def main():
         part=token.split(".")[1]
         claims=json.loads(base64.urlsafe_b64decode(part+"="*(-len(part)%4)))
         require(isinstance(claims,dict),"invalid claims")
-        # No raw token, subject, username, response or secret is emitted.
-        client_ok=claims.get("azp")=="admin-cli"
-        print("ADMIN_TOKEN_CLIENT_"+("OK" if client_ok else "MISMATCH"),flush=True)
-        require(client_ok,"unexpected admin client")
-        # Keycloak 26 admin-cli uses lightweight access tokens. Missing sub is
-        # supported, but a present, different sub is never accepted.
-        if "sub" in claims:
-            require(claims["sub"]==target,"unexpected admin subject")
-            print("ADMIN_TOKEN_SUBJECT_OK",flush=True)
-        else:
-            print("ADMIN_LIGHTWEIGHT_TOKEN_SUBJECT_OMITTED",flush=True)
-        sid=claims.get("sid")
-        require(uuid(sid),"missing or invalid admin session")
-        require("session_state" not in payload or payload["session_state"]==sid,"token response session mismatch")
-        status,sessions=send(PREFIX+"/"+target+"/sessions",token=token)
-        require(status==200 and isinstance(sessions,list),"admin session lookup rejected")
-        matched=[v for v in sessions if isinstance(v,dict) and v.get("id")==sid]
-        require(len(matched)==1,"exact admin session not found")
-        session=matched[0]
-        require(session.get("userId")==target and session.get("username")==USERNAME and isinstance(session.get("clients"),dict) and "admin-cli" in session["clients"].values(),"admin session identity mismatch")
-        print("ADMIN_TOKEN_SESSION_BOUND_TO_EXACT_USER_OK",flush=True)
+        # The private TLS token response binds the OIDC ID token and access
+        # token; the ID token supplies the identity omitted by lightweight JWTs.
+        print("ADMIN_TOKEN_CLIENT_"+("OK" if claims.get("azp")=="admin-cli" else "MISMATCH"),flush=True)
+        require(claims.get("azp")=="admin-cli","unexpected admin client")
+        require("sub" not in claims or claims["sub"]==target,"access token subject mismatch")
+        try:
+            verify_admin_identity(payload,claims,target)
+        except ValueError as exc:
+            print("ADMIN_IDENTITY_CHECK_FAILED="+str(exc),flush=True)
+            raise
+        print("ADMIN_OIDC_IDENTITY_AND_ACCESS_HASH_OK",flush=True)
         # Lookup by exact ID rather than relying on search behavior or pagination.
         status,user=send(PREFIX+"/"+target,token=token)
         print("ADMIN_EXACT_USER_HTTP="+str(status),flush=True)
-        identity_ok=status==200 and isinstance(user,dict) and user.get("id")==target and user.get("username")==USERNAME and user.get("enabled") is True
+        identity_ok=status==200 and isinstance(user,dict) and user.get("id")==target and user.get("username")==USERNAME and user.get("enabled") is True and user.get("attributes",{}).get("is_temporary_admin")==["true"]
         print("ADMIN_EXACT_USER_"+("OK" if identity_ok else "MISMATCH"),flush=True)
         require(identity_ok,"admin identity mismatch")
         return token
