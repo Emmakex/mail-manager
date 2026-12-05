@@ -1,0 +1,201 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+"""Explicit operator smoke: new Mail Manager identity only, through local port 18082.
+No external callback, mailbox access, SMTP, credential output or service change.
+"""
+import base64
+import hashlib
+import http.client
+import http.cookiejar
+import json
+import os
+import pathlib
+import re
+import secrets
+import stat
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+
+def require(value, label):
+    if not value:
+        raise RuntimeError(label)
+
+def private_json(root, name):
+    path = root / name
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as f:
+        s = os.fstat(f.fileno())
+        require(stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid()
+                and s.st_mode & 0o077 == 0 and s.st_size <= 16384, "unsafe private file")
+        data = f.read(16385)
+        require(len(data) <= 16384, "private file too large")
+    return json.loads(data)
+
+class LocalOnly(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(lambda host, **kw: http.client.HTTPConnection("127.0.0.1", 18082, **kw), req)
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+class Form(HTMLParser):
+    action = None
+    def handle_starttag(self, tag, attrs):
+        d = dict(attrs)
+        if tag == "form" and d.get("id") == "kc-form-login":
+            self.action = d.get("action")
+
+def run(root, origin):
+    s = root.lstat()
+    require(stat.S_ISDIR(s.st_mode) and s.st_uid == os.getuid() and s.st_mode & 0o077 == 0
+            and root.resolve() == root, "unsafe private directory")
+    plan = private_json(root, "plan.json")
+    rp = private_json(root, "chatgpt-client.json")
+    owner = private_json(root, "owner-login.json")
+    realm = "/realms/mail-manager"
+    issuer = origin + realm
+    resource = origin + "/mcp/mail-manager"
+    host = urllib.parse.urlsplit(origin).netloc
+    callback = plan["redirectUri"]
+    require(plan["issuer"] == issuer and plan["resource"] == resource and plan["scope"] == "mail:read"
+            and plan["mailboxAccess"] is False and plan["sendingEnabled"] is False
+            and rp["clientId"] == plan["clientId"] == "mail-manager-chatgpt" and rp["redirectUri"] == callback
+            and re.fullmatch(r"https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]{1,256}", callback)
+            and re.fullmatch(r"[a-f0-9]{64}", rp["clientSecret"]), "invalid connector binding")
+    endpoint = issuer + "/protocol/openid-connect/"
+    basic = "Basic " + base64.b64encode(":".join(urllib.parse.quote_plus(v,safe="") for v in
+        (rp["clientId"], rp["clientSecret"])).encode("ascii")).decode("ascii")
+
+    def session():
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}), LocalOnly(),
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect())
+
+    def send(op, url, fields=None, auth=None):
+        u = urllib.parse.urlsplit(url)
+        require(u.scheme == "https" and u.netloc == host and not u.fragment
+                and u.path in (realm + "/.well-known/openid-configuration", realm + "/protocol/openid-connect/auth",
+                    realm + "/login-actions/authenticate", realm + "/protocol/openid-connect/token",
+                    realm + "/protocol/openid-connect/revoke"), "unexpected OAuth route")
+        h = {"Host":host}
+        if auth: h["Authorization"] = auth
+        req = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode() if fields is not None else None, headers=h)
+        try:
+            res=op.open(req, timeout=15)
+        except urllib.error.HTTPError as error:
+            res=error
+        with res:
+            data=res.read(262145)
+            require(len(data)<=262144,"OAuth response limit")
+            return res.status,res.headers,data.decode("utf-8")
+
+    def rpc(method, params, token=None):
+        connection=http.client.HTTPConnection("127.0.0.1",18082,timeout=15)
+        headers={"Host":host,"Content-Type":"application/json","Accept":"application/json, text/event-stream"}
+        if token: headers["Authorization"]="Bearer "+token
+        try:
+            connection.request("POST","/mcp/mail-manager",json.dumps(
+                dict(jsonrpc="2.0",id=1,method=method,params=params)),headers)
+            res=connection.getresponse()
+            body=res.read(262145)
+            require(len(body)<=262144,"MCP response limit")
+            return res.status,res.getheader("WWW-Authenticate") or "",res.getheader("Content-Type") or "",body
+        finally:
+            connection.close()
+
+    def parse_rpc(response):
+        status,_,kind,body=response
+        require(status==200,"authenticated MCP HTTP failure")
+        if "text/event-stream" in kind:
+            messages=[json.loads(line[5:].strip()) for line in body.decode().splitlines() if line.startswith("data:")]
+            require(len(messages)==1,"unexpected MCP event count")
+            return messages[0]
+        return json.loads(body)
+
+    status,challenge,_,_=rpc("tools/list",{})
+    require(status==401 and ("resource_metadata=\""+origin+"/.well-known/oauth-protected-resource/mcp/mail-manager\"") in challenge,
+            "anonymous MCP challenge invalid")
+    print("LIVE_ANONYMOUS_DENIED",flush=True)
+    status,_,body=send(session(),issuer+"/.well-known/openid-configuration")
+    require(status==200,"issuer discovery unavailable")
+    meta=json.loads(body)
+    require(meta["issuer"]==issuer and meta["authorization_endpoint"]==endpoint+"auth"
+            and meta["token_endpoint"]==endpoint+"token" and meta["revocation_endpoint"]==endpoint+"revoke"
+            and "S256" in meta["code_challenge_methods_supported"],"issuer mismatch")
+    print("LIVE_ISSUER_DISCOVERY_OK",flush=True)
+
+    browser=session()
+    verifier=secrets.token_urlsafe(48)
+    challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    state=secrets.token_hex(24)
+    query=urllib.parse.urlencode(dict(client_id=rp["clientId"],response_type="code",redirect_uri=callback,
+        scope="mail:read",state=state,response_mode="query",code_challenge=challenge,code_challenge_method="S256",
+        resource=resource,ui_locales="es-ES"))
+    status,_,body=send(browser,endpoint+"auth?"+query)
+    require(status==200,"login page unavailable")
+    form=Form();form.feed(body)
+    require(bool(form.action),"login form unavailable")
+    status,h,_=send(browser,urllib.parse.urljoin(issuer+"/",form.action),
+                   dict(username=owner["username"],password=owner["password"],credentialId=""))
+    require(status in (301,302,303,307,308),"owner authentication failed")
+    loc=urllib.parse.urlsplit(h["Location"]); cb=urllib.parse.urlsplit(callback)
+    require((loc.scheme,loc.netloc,loc.path)==(cb.scheme,cb.netloc,cb.path) and not loc.fragment,"callback mismatch")
+    params=urllib.parse.parse_qs(loc.query)
+    require(params.get("state")==[state] and len(params.get("code",[]))==1,"callback state/code mismatch")
+    status,_,body=send(session(),endpoint+"token",dict(grant_type="authorization_code",client_id=rp["clientId"],
+        code=params["code"][0],code_verifier=verifier,redirect_uri=callback,resource=resource),basic)
+    require(status==200,"token exchange failed")
+    tokens=json.loads(body)
+    refresh=tokens["refresh_token"]
+    def check_status(token):
+        result=parse_rpc(rpc("initialize",dict(protocolVersion="2025-03-26",capabilities={},
+            clientInfo=dict(name="mail-private-smoke",version="1")),token))
+        require("result" in result,"MCP initialize failed")
+        result=parse_rpc(rpc("tools/list",{},token))
+        require([t["name"] for t in result["result"]["tools"]]==["mail_get_status"],"unexpected tools exposed")
+        result=parse_rpc(rpc("tools/call",dict(name="mail_get_status",arguments={}),token))
+        payload=json.loads(result["result"]["content"][0]["text"])
+        require(payload==dict(service="mail-manager",mode="connection-check",mailboxAccess=False,sendingEnabled=False),
+                "unexpected status payload")
+    def revoke(token):
+        return send(session(),endpoint+"revoke",dict(token=token,token_type_hint="refresh_token"),basic)
+    try:
+        check_status(tokens["access_token"])
+        print("LIVE_OWNER_PKCE_STATUS_ONLY_OK",flush=True)
+        status,_,body=send(session(),endpoint+"token",dict(grant_type="refresh_token",client_id=rp["clientId"],
+            refresh_token=refresh,resource=resource),basic)
+        require(status==200,"refresh failed")
+        renewed=json.loads(body)
+        refresh=renewed["refresh_token"]
+        check_status(renewed["access_token"])
+        print("LIVE_REFRESH_OK",flush=True)
+        status,_,_=revoke(refresh)
+        require(status==200,"revocation failed")
+        status,_,body=send(session(),endpoint+"token",dict(grant_type="refresh_token",client_id=rp["clientId"],
+            refresh_token=refresh,resource=resource),basic)
+        require(status==400 and json.loads(body).get("error")=="invalid_grant","revoked refresh accepted")
+        refresh=None
+        print("LIVE_REFRESH_REVOKED_OK",flush=True)
+    finally:
+        if refresh:
+            try: revoke(refresh)
+            except Exception: pass
+    print("MAIL_PRIVATE_OAUTH_CERTIFIED",flush=True)
+    print("NO_CALLBACK_CONTACTED_NO_EMAIL_SENT",flush=True)
+
+if __name__=="__main__":
+    try:
+        require(os.getuid()!=0,"run as unprivileged operator")
+        if sys.argv[1:]==["--private-smoke"]:
+            run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com")
+        elif sys.argv[1:]==["--ci-fixture"] and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted":
+            run(pathlib.Path(os.environ["LAB_DIR"])/"fixture","https://mail.example.invalid")
+        else:
+            raise RuntimeError("explicit smoke mode required")
+    except Exception as exc:
+        # Never print provider responses, URLs, credentials, tokens or stack traces.
+        safe=str(exc) if type(exc) is RuntimeError else type(exc).__name__
+        print("MAIL_PRIVATE_OAUTH_FAILED:",safe,file=sys.stderr)
+        sys.exit(1)

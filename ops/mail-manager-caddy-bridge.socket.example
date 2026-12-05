@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+# Candidate: only if actual edge container identity and mount are confirmed.
+[Unit]
+Description=Private Caddy socket for Mail Manager OAuth
+[Socket]
+ListenStream=/srv/kairoseth/edge/sites/.mail-manager-gateway.sock
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+RemoveOnStop=yes
+Service=mail-manager-caddy-bridge.service
+[Install]
+WantedBy=sockets.target

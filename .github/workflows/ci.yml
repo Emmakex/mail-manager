@@ -20,10 +20,27 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Dependency license inventory
         run: node --input-type=module -e 'import fs from "node:fs"; const lock=JSON.parse(fs.readFileSync("package-lock.json","utf8")); const allowed=new Set(["MIT","MIT-0","Apache-2.0","ISC","(MIT OR EUPL-1.1+)"]); for(const [p,v] of Object.entries(lock.packages)) if(p){console.log("LICENSE",p,v.version,v.license??"REVIEW_REQUIRED"); if(!allowed.has(v.license))process.exitCode=1;}'
-      - run: bash -n ops/preflight.sh
+      - run: bash -n ops/preflight.sh && bash -n ops/ovh-oauth-preflight.sh && bash -n ops/mail-issuer-lab.sh && bash -n ops/ovh-identity-backup.sh && bash -n ops/ovh-oauth-edge-check.sh
       - run: npm run check
       - run: npm test
       - name: CRM bridge offline unit tests
         run: python3 -m unittest discover -s bridge -p 'test_*.py'
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=high
+
+  issuer-lab:
+    if: github.event_name == 'pull_request' && github.head_ref == 'upgrade/mcp-oauth-recovery' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Real isolated Keycloak issuer and MCP status integration
+        run: bash ops/mail-issuer-lab.sh
