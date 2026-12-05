@@ -23,6 +23,8 @@ jobs:
       - run: bash -n ops/preflight.sh && bash -n ops/ovh-oauth-preflight.sh && bash -n ops/mail-issuer-lab.sh && bash -n ops/ovh-identity-backup.sh && bash -n ops/ovh-oauth-edge-check.sh
       - run: npm run check
       - run: npm test
+      - name: Recovery operator syntax check
+        run: bash -n ops/ovh-keycloak-admin-recovery.sh
       - name: Operator migration syntax check
         run: python3 -m py_compile ops/ovh-mail-prepare-scope.py ops/mail_prepare_scope.py
       - name: CRM bridge offline unit tests
