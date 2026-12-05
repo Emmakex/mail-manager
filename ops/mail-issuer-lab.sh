@@ -7,7 +7,9 @@ test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 umask 077
 WORK="$(mktemp -d)"
 NAME="mail-issuer-lab-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+GATEWAY_PID=""
 cleanup() {
+  if [ -n "$GATEWAY_PID" ]; then kill "$GATEWAY_PID" 2>/dev/null || true; wait "$GATEWAY_PID" 2>/dev/null || true; fi
   docker rm -fv "$NAME" >/dev/null 2>&1 || true
   rm -rf -- "$WORK"
 }
@@ -36,3 +38,12 @@ for i in $(seq 1 90); do
 done
 test "$READY" = 1 || { echo 'Disposable issuer failed readiness'; exit 1; }
 NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify
+node src/oauth-gateway.ts "$WORK/fixture" "$WORK/tls.crt" &
+GATEWAY_PID=$!
+READY=0
+for i in $(seq 1 30); do
+  if curl -fsS --max-time 2 -H 'Host: mail.example.invalid' http://127.0.0.1:18082/.well-known/oauth-protected-resource/mcp/mail-manager >/dev/null 2>&1; then READY=1; break; fi
+  sleep 1
+done
+test "$READY" = 1 || { echo 'Mail gateway failed readiness'; exit 1; }
+NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py gateway

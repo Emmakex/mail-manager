@@ -32,6 +32,10 @@ class LocalTLS(urllib.request.HTTPSHandler):
         return self.do_open(lambda host, **kw: http.client.HTTPSConnection("localhost",18445,**kw),
                             req, context=self._context)
 
+class LocalGateway(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(lambda host, **kw: http.client.HTTPConnection("127.0.0.1",18082,**kw),req)
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         return None
@@ -45,7 +49,7 @@ class Form(HTMLParser):
         if tag=="form" and d.get("id")=="kc-form-login":
             self.action=d.get("action")
 
-def verify():
+def verify(gateway=False):
     def read(name):
         return json.loads((FIXTURE/name).read_text())
     owner=read("owner-login.json")
@@ -55,12 +59,12 @@ def verify():
     issuer,resource=policy["issuer"],policy["resource"]
     context=ssl.create_default_context(cafile=str(ROOT/"tls.crt"))
     def session():
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}),LocalTLS(context=context),
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}),LocalGateway() if gateway else LocalTLS(context=context),
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),NoRedirect())
     def send(op,url,fields=None,credentials=None):
         parsed=urllib.parse.urlsplit(url)
         assert parsed.scheme=="https" and parsed.netloc=="mail.example.invalid" and parsed.path.startswith("/realms/mail-manager/"),"unexpected upstream URL"
-        headers={"Host":"localhost:18445"}
+        headers={"Host":"mail.example.invalid" if gateway else "localhost:18445"}
         if credentials:
             encoded=":".join(urllib.parse.quote_plus(v,safe="") for v in credentials)
             headers["Authorization"]="Basic "+base64.b64encode(encoded.encode("ascii")).decode()
@@ -71,6 +75,26 @@ def verify():
         except urllib.error.HTTPError as res:
             with res:
                 return res.code,res.headers,res.read(262144).decode()
+    def rpc_path(path,method="GET",message=None,token=None):
+        c=http.client.HTTPConnection("127.0.0.1",18082,timeout=15)
+        headers={"Host":"mail.example.invalid","Content-Type":"application/json","Accept":"application/json, text/event-stream"}
+        if token: headers["Authorization"]="Bearer "+token
+        try:
+            c.request(method,path,body=json.dumps(message) if message is not None else None,headers=headers)
+            r=c.getresponse()
+            return r.status,r.read(262144).decode(),r.getheader("WWW-Authenticate")
+        finally: c.close()
+    if gateway:
+        for path in ("/admin","/realms/smm/.well-known/openid-configuration","/realms/mail-manager/protocol/openid-connect/token/introspect"):
+            assert rpc_path(path)[0]==404,"forbidden gateway route"
+        status,body,_=rpc_path("/.well-known/oauth-protected-resource/mcp/mail-manager")
+        assert status==200 and json.loads(body)["resource"]==resource,"resource metadata mismatch"
+        status,body,_=rpc_path("/.well-known/oauth-authorization-server/realms/mail-manager")
+        assert status==200 and json.loads(body)["issuer"]==issuer,"AS metadata mismatch"
+        invalid=dict(client_id=rp["clientId"],response_type="code",redirect_uri=CALLBACK,scope="mail:read",state="fixture",
+                     code_challenge="a"*43,code_challenge_method="S256",resource="https://other.example.invalid/mcp")
+        assert rpc_path("/realms/mail-manager/protocol/openid-connect/auth?"+urllib.parse.urlencode(invalid))[0]==404,"unknown authorization resource accepted"
+        print("PASS: public-shaped metadata and early authorization rejection; private routes blocked",flush=True)
     op=session()
     status,_,body=send(op,issuer+"/.well-known/openid-configuration")
     assert status==200,"issuer discovery unavailable"
@@ -111,6 +135,21 @@ def verify():
     tokens=json.loads(body)
     print("PASS: exact callback and S256 confidential authorization code exchange",flush=True)
     def check_mcp(token):
+        if gateway:
+            path="/mcp/mail-manager"
+            def rpc(method,params,id=1,auth=token):
+                return rpc_path(path,"POST",dict(jsonrpc="2.0",id=id,method=method,params=params),auth)
+            denied=rpc("tools/list",{},auth=None)
+            assert denied[0]==401 and "resource_metadata=" in (denied[2] or ""),"anonymous gateway MCP accepted"
+            assert rpc("initialize",dict(protocolVersion="2025-03-26",capabilities={},clientInfo=dict(name="gateway-fixture",version="1")))[0]==200,"gateway MCP initialize failed"
+            status,body,_=rpc("tools/list",{},2)
+            assert status==200 and "mail_get_status" in body and "mail_send_approved" not in body and "mail_list_messages" not in body,"gateway tool list mismatch"
+            status,body,_=rpc("tools/call",dict(name="mail_get_status",arguments={}),3)
+            assert status==200 and "connection-check" in body,"gateway status failed"
+            status,body,_=rpc("tools/call",dict(name="mail_send_approved",arguments={}),4)
+            assert "error" in body.lower(),"gateway SMTP tool accepted"
+            print("PASS: real token through gateway; status only, anonymous and SMTP denied",flush=True)
+            return
         # The trusted TLS endpoint stays local. The expected issuer and audience stay public-shaped.
         fixture=dict(policy=policy,introspection=dict(rs,endpoint="https://localhost:18445/realms/mail-manager/protocol/openid-connect/token/introspect"),token=token)
         result=subprocess.run(["node","ops/mail-issuer-policy-check.ts"],input=json.dumps(fixture),text=True,timeout=30)
@@ -141,8 +180,8 @@ if __name__=="__main__":
     try:
         if sys.argv[1]=="prepare":
             realm.write_private_package(FIXTURE,ORIGIN,CALLBACK)
-        elif sys.argv[1]=="verify":
-            verify()
+        elif sys.argv[1] in ("verify","gateway"):
+            verify(sys.argv[1]=="gateway")
         else:
             raise ValueError()
     except Exception as exc:
