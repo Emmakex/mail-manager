@@ -1,0 +1,37 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+# Candidate only: validate actual Node path, identity, release and CA before installing.
+[Unit]
+Description=Mail Manager isolated OAuth connection (status only)
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=mail-manager-oauth
+Group=mail-manager-oauth
+WorkingDirectory=/opt/mail-manager-oauth/current
+ExecStart=/usr/bin/node /opt/mail-manager-oauth/current/src/oauth-gateway.ts /etc/mail-manager-oauth/private /etc/mail-manager-oauth/issuer-ca.crt
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+IPAddressDeny=any
+IPAddressAllow=localhost
+UnsetEnvironment=NODE_OPTIONS HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy MAIL_MANAGER_CONFIG MAIL_MANAGER_OUTBOX MAIL_MANAGER_SEND_ENABLED MAIL_MANAGER_REVIEWED_SEND_ENABLED
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -20,7 +20,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Dependency license inventory
         run: node --input-type=module -e 'import fs from "node:fs"; const lock=JSON.parse(fs.readFileSync("package-lock.json","utf8")); const allowed=new Set(["MIT","MIT-0","Apache-2.0","ISC","(MIT OR EUPL-1.1+)"]); for(const [p,v] of Object.entries(lock.packages)) if(p){console.log("LICENSE",p,v.version,v.license??"REVIEW_REQUIRED"); if(!allowed.has(v.license))process.exitCode=1;}'
-      - run: bash -n ops/preflight.sh && bash -n ops/ovh-oauth-preflight.sh && bash -n ops/mail-issuer-lab.sh && bash -n ops/ovh-identity-backup.sh
+      - run: bash -n ops/preflight.sh && bash -n ops/ovh-oauth-preflight.sh && bash -n ops/mail-issuer-lab.sh && bash -n ops/ovh-identity-backup.sh && bash -n ops/ovh-oauth-edge-check.sh
       - run: npm run check
       - run: npm test
       - name: CRM bridge offline unit tests
