@@ -43,7 +43,10 @@ def snapshot(outreach, leads, brand, ident):
         raise ValueError("Recipient mismatch")
     if any((r[0] != ident and (r[1] == row[1] or isinstance(r[6],str) and r[6].strip().lower()==dest.lower())) for raw in outreach[1:] for r in [padded(raw,21)]):
         raise ValueError("Duplicate outreach lead or recipient")
-    if not isinstance(lead[13],str) or not lead[13].strip() or lead[13].startswith("=") or not 10<=len(row[9])<=500:
+    if any(r[0] != lead[0] and isinstance(r[12],str) and r[12].strip().lower()==dest.lower()
+           for raw in leads[1:] for r in [padded(raw,17)]):
+        raise ValueError("Duplicate CRM lead or recipient")
+    if not isinstance(lead[13],str) or not lead[13].strip() or lead[13].startswith("=") or not 10<=len(row[9].strip())<=500:
         raise ValueError("Missing channel evidence")
     url = urlsplit(row[8])
     if url.scheme != "https" or not url.hostname or url.username or url.password:
@@ -65,6 +68,13 @@ def prepare_result(data, args, ref):
     if not isinstance(data,dict) or not matches(UUID,data.get("id")) or not matches(HASH,data.get("digest")) or data.get("brand")!=args["brand"] or data.get("leadId")!=args["leadId"] or data.get("status")!="prepared":
         raise ValueError("Draft not prepared; inspect prior reservation")
     return {"outreach":ref["outreach"],"snapshot":ref["snapshot"],"leadId":args["leadId"],"marca":args["brand"],"draft_id":data["id"],"digest":data["digest"],"estado":"prepared","envio_autorizado":False}
+
+def check_draft_contact(data):
+    """Fail closed before requesting a new persistent reservation."""
+    if not isinstance(data,dict) or set(data)!={"blocked","reserved"} or any(type(v) is not bool for v in data.values()):
+        raise ValueError("Invalid contact ledger response")
+    if data["blocked"] or data["reserved"]:
+        raise ValueError("Contact blocked or already reserved; inspect existing record")
 
 def receipt_reference(raw, rows, brand):
     obj = json.loads(raw)
