@@ -11,6 +11,7 @@ import {createResourcePolicy} from './oauth-resource.ts';
 import {createIntrospector} from './oauth-introspection.ts';
 import {makeStatusLab} from './oauth-status-lab.ts';
 import {gatewayConfig,paths,authorizationMetadata,selectGatewayRoute,validGatewayForm,allowedIssuerRedirect} from './oauth-gateway-routing.ts';
+import {makeConnectionTrace} from './oauth-connection-trace.ts';
 
 function obj(v:unknown):Record<string,unknown>{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('invalid configuration');return v as Record<string,unknown>;}
 async function privateJson(path:string){
@@ -75,29 +76,37 @@ export async function startMailGateway(dir:string,caPath:string,port=18082){
   });
   const policy=createResourcePolicy(pc,inspect);
   const inner=makeStatusLab(policy),innerPort=await bind(inner,0);
+  const trace=makeConnectionTrace(process.env.MAIL_OAUTH_TRACE==='1');
   let active=0;
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:16384},(req,res)=>{
     if(active>=24){reply(res,503,'busy');return;}
     active++;res.once('close',()=>active--);
+    const observation=trace(req,res);
     void (async()=>{
       if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==new URL(c.origin).host){reply(res,403,'forbidden');return;}
       if(['authorization','host','origin','content-type','content-length','cookie'].some(k=>(req.headersDistinct[k]?.length??0)>1)){reply(res,400,'invalid_request');return;}
+      observation.stage='route';
       const route=selectGatewayRoute(req.method??'',req.url??'',c);
       if(!route){reply(res,404,'not_found');return;}
       if(req.headers['transfer-encoding']!==undefined||Number(req.headers['content-length']??0)>65536){reply(res,413,'body_limit');return;}
+      observation.stage='body';
       const data=await body(req);
+      observation.inspect(data,c);
       if(req.method!=='POST'&&data.length){reply(res,400,'invalid_request');return;}
       if(route.target==='resource-metadata'||route.target==='as-metadata'){
+        observation.stage='metadata';
         res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
         res.end(JSON.stringify(route.target==='resource-metadata'?policy.metadata():authorizationMetadata(c)));return;
       }
       if(route.kind==='token'||route.kind==='revoke'||route.kind==='login'){
+        observation.stage='form';
         if(!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(req.headers['content-type']??'')){reply(res,415,'invalid_request');return;}
         if(route.kind==='login'){
           if(req.headers.authorization!==undefined||(req.headers.origin!==undefined&&req.headers.origin!==c.origin)){reply(res,403,'forbidden');return;}
         }else if(!validGatewayForm(route.kind,data.toString('utf8'),req.headers.authorization,c)){reply(res,400,'invalid_request');return;}
       }
       const mcp=route.target==='mcp';
+      observation.stage=mcp?'mcp-upstream':'issuer-upstream';
       const allowed=mcp?['accept','authorization','content-type','origin','mcp-protocol-version','mcp-session-id','last-event-id']:
         ['accept','accept-language','content-type','user-agent',...(route.kind==='auth'||route.kind==='login'?['cookie','origin','referer']:[]),
           ...(route.kind==='token'||route.kind==='revoke'?['authorization']:[])];
@@ -106,6 +115,7 @@ export async function startMailGateway(dir:string,caPath:string,port=18082){
       if(req.method==='POST')headers['content-length']=String(data.length);
       const opts={method:req.method,path:route.path,headers};
       const response=(up:IncomingMessage)=>{
+        observation.upstream=up.statusCode??0;
         if(up.headers.location&&!allowedIssuerRedirect(up.headers.location,c)){up.resume();reply(res,502,'unexpected_redirect');return;}
         const h=copy(up.headers,['content-type','content-length','content-encoding','location','www-authenticate','allow','content-security-policy','x-frame-options','x-content-type-options','referrer-policy','mcp-session-id','mcp-protocol-version','expires','etag','last-modified','cache-control',...(!mcp&&(route.kind==='auth'||route.kind==='login')?['set-cookie']:[])]);
         // Keycloak no-referrer makes browser form POSTs use Origin: null.

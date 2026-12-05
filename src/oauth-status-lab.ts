@@ -9,7 +9,7 @@ import type {ResourcePolicy} from './oauth-resource.ts';
 export function makeStatusLab(policy:ResourcePolicy){
   const handler=createMcpHandler(()=>{
     const mcp=new McpServer({name:'mail-manager-connection',version:'0.1.0'});
-    mcp.registerTool('mail_get_status',{description:'Verify authenticated connection only. No mailbox or sending access.',inputSchema:z.strictObject({}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}},
+    mcp.registerTool('mail_get_status',{description:'Verify authenticated connection only. No mailbox or sending access.',inputSchema:z.strictObject({}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},_meta:{securitySchemes:[{type:'oauth2',scopes:['mail:read']}]}},
       async()=>({content:[{type:'text' as const,text:JSON.stringify({service:'mail-manager',mode:'connection-check',mailboxAccess:false,sendingEnabled:false})}]}));
     return mcp;
   });

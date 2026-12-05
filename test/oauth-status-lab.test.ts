@@ -45,7 +45,7 @@ test('real loopback SDK transport exposes status only and rechecks every request
     const init=await request('initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'fixture',version:'1'}});
     assert.equal(init.status,200);await init.text();
     const listed=await request('tools/list',{},2);assert.equal(listed.status,200);
-    const list=await listed.text();assert.match(list,/mail_get_status/);assert.doesNotMatch(list,/mail_send_approved|mail_prepare_draft|mail_list_messages/);
+    const list=await listed.text();assert.match(list,/mail_get_status/);assert.match(list,/securitySchemes/);assert.match(list,/mail:read/);assert.doesNotMatch(list,/mail_send_approved|mail_prepare_draft|mail_list_messages/);
     const status=await request('tools/call',{name:'mail_get_status',arguments:{}},3);
     assert.equal(status.status,200);assert.match(await status.text(),/connection-check/);
     const blocked=await request('tools/call',{name:'mail_send_approved',arguments:{}},4);
