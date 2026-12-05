@@ -24,7 +24,7 @@ if mode=="hold":
         print("LOCKED",flush=True)
         sys.stdin.read(1)
     raise SystemExit(0)
-if mode!="serve":raise SystemExit(1)
+if mode not in ("serve","gateway"):raise SystemExit(1)
 outreach,leads=fixture()
 args,digest=snapshot(outreach,leads,BRAND,IDENT)
 job=["MM-20261205-0099","mail_prepare_draft",BRAND,"Pendiente",json.dumps({"outreach":IDENT,"snapshot":digest}),""]
@@ -49,9 +49,9 @@ def prepare(value):
 with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as server:
     server.bind(path)
     server.listen(1)
-    server.settimeout(15)
+    server.settimeout(30)
     print(json.dumps({"snapshot":digest}),flush=True)
-    for i in range(3):
+    for i in range(3 if mode=="serve" else 2):
         conn,_=server.accept()
         with conn:handle(conn,prepare,os.getuid(),lock=lambda:execution_lock(lockpath))
 assert count==1 and other[3]=="Pendiente"

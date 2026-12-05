@@ -12,6 +12,7 @@ import {createIntrospector} from './oauth-introspection.ts';
 import {makeStatusLab} from './oauth-status-lab.ts';
 import {createMailboxReadClient} from './mailbox-read-client.ts';
 import {createLedgerReadClient} from './ledger-read-client.ts';
+import {createCrmPrepareClient,CRM_PREPARE_SOCKET} from './crm-prepare-client.ts';
 import {gatewayConfig,paths,authorizationMetadata,selectGatewayRoute,validGatewayForm,allowedIssuerRedirect} from './oauth-gateway-routing.ts';
 import {makeConnectionTrace} from './oauth-connection-trace.ts';
 
@@ -26,12 +27,12 @@ async function privateJson(path:string){
     return obj(JSON.parse(b.subarray(0,bytesRead).toString('utf8')));
   }finally{await f.close();}
 }
-export async function readGatewayConfig(dir:string){
+export async function readGatewayConfig(dir:string,allowPrepare=false){
   const d=await lstat(dir);
   if(!d.isDirectory()||d.uid!==process.getuid?.()||(d.mode&0o077)!==0||await realpath(dir)!==resolve(dir))throw Error('unsafe configuration directory');
   const [p,i,plan]=await Promise.all(['resource-policy.json','introspection.json','plan.json'].map(n=>privateJson(join(dir,n))));
   if(typeof p.resource!=='string'||typeof plan.redirectUri!=='string')throw Error('invalid resource');
-  const c=gatewayConfig(new URL(p.resource).origin,plan.redirectUri);
+  const c=gatewayConfig(new URL(p.resource).origin,plan.redirectUri,allowPrepare);
   if(Object.keys(p).length!==4||p.resource!==c.resource||p.issuer!==c.issuer||p.clientId!==c.clientId||
     typeof p.subject!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(p.subject)||
     Object.keys(i).length!==3||i.endpoint!==c.issuer+'/protocol/openid-connect/token/introspect'||i.clientId!==c.resource||
@@ -55,9 +56,16 @@ async function bind(s:Server,port:number){
 async function close(s:Server){
   const done=new Promise<void>((ok,fail)=>s.close(e=>e?fail(e):ok()));s.closeAllConnections();await done;
 }
-export async function startMailGateway(dir:string,caPath:string,port=18082){
+export async function startMailGateway(dir:string,caPath:string,port=18082,prepareSocket=CRM_PREPARE_SOCKET){
   if(!Number.isInteger(port)||port<0||port>65535)throw Error('invalid port');
-  const {c,policy:pc,introspection}=await readGatewayConfig(dir);
+  const allowPrepare=process.env.MAIL_OAUTH_PREPARE==='1';
+  const {c,policy:pc,introspection}=await readGatewayConfig(dir,allowPrepare);
+  if(allowPrepare){
+    const socket=await lstat(prepareSocket);
+    if(!socket.isSocket())throw Error('CRM prepare socket required');
+    // CLI always uses fixed root-owned systemd socket. Only the in-process lab supplies a fixture path.
+    if(prepareSocket===CRM_PREPARE_SOCKET&&(socket.uid!==0||(socket.mode&0o777)!==0o660||!process.getgroups?.().includes(socket.gid)))throw Error('unsafe CRM prepare socket');
+  }
   const ca=await readFile(caPath),cert=new X509Certificate(ca);
   if(!cert.checkHost('localhost')||Date.parse(cert.validFrom)>Date.now()||Date.parse(cert.validTo)<Date.now()+600000)throw Error('private issuer certificate invalid');
   const tls={hostname:'127.0.0.1',port:18445,servername:'localhost',ca,rejectUnauthorized:true} as const;
@@ -76,10 +84,11 @@ export async function startMailGateway(dir:string,caPath:string,port=18082){
       r.setTimeout(3000,()=>r.destroy(Error('timeout')));r.on('error',fail);r.end(data);
     });
   });
-  const policy=createResourcePolicy(pc,inspect);
+  const policy=createResourcePolicy(pc,inspect,Date.now,allowPrepare);
   const reads=process.env.MAIL_OAUTH_READS==='1'?createMailboxReadClient():undefined;
   const ledger=process.env.MAIL_OAUTH_LEDGER_READS==='1'?createLedgerReadClient():undefined;
-  const inner=makeStatusLab(policy,reads,ledger),innerPort=await bind(inner,0);
+  const prepare=allowPrepare?createCrmPrepareClient(prepareSocket):undefined;
+  const inner=makeStatusLab(policy,reads,ledger,prepare),innerPort=await bind(inner,0);
   const trace=makeConnectionTrace(process.env.MAIL_OAUTH_TRACE==='1');
   let active=0;
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:16384},(req,res)=>{
@@ -132,7 +141,7 @@ export async function startMailGateway(dir:string,caPath:string,port=18082){
         up.on('error',()=>res.destroy());up.on('aborted',()=>res.destroy());up.pipe(res);
       };
       const r=mcp?httpRequest({hostname:'127.0.0.1',port:innerPort,...opts},response):httpsRequest({...tls,...opts},response);
-      r.setTimeout(mcp&&reads?60000:15000,()=>r.destroy(Error('timeout')));
+      r.setTimeout(mcp&&(reads||prepare)?60000:15000,()=>r.destroy(Error('timeout')));
       r.on('error',()=>{if(!res.headersSent&&!res.destroyed)reply(res,502,'upstream_unavailable');else res.destroy();});
       res.once('close',()=>r.destroy());r.end(data);
     })().catch(()=>{if(!res.headersSent&&!res.destroyed)reply(res,400,'invalid_request');else res.destroy();});
@@ -145,7 +154,7 @@ export async function startMailGateway(dir:string,caPath:string,port=18082){
 async function main(){
   if(process.getuid?.()===0||process.argv.length!==4)throw Error('unprivileged private directory and CA required');
   const app=await startMailGateway(process.argv[2],process.argv[3]);
-  console.log('MAIL_GATEWAY_LOOPBACK_READY: 127.0.0.1:'+app.port+'; status only');
+  console.log('MAIL_GATEWAY_LOOPBACK_READY: 127.0.0.1:'+app.port+'; sending disabled');
   let stopping=false;const stop=()=>{if(stopping)return;stopping=true;void app.close().catch(()=>{process.exitCode=1;});};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
 }
