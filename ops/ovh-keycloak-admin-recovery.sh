@@ -60,44 +60,69 @@ import os,json,subprocess,sys
 kc,pg,image,base,private=sys.argv[1:]
 def run(*a):
     return subprocess.check_output(a,stderr=subprocess.DEVNULL,timeout=30)
+stage="CONTAINER_INSPECT"
+def check(ok,label):
+    global stage
+    stage=label
+    if not ok: raise ValueError(label)
+def passed(label):
+    print(label+"_OK",flush=True)
 try:
     k,p=json.loads(run("docker","inspect",kc,pg))
-    assert k["State"]["Running"] and p["State"]["Running"]
-    assert k["Config"]["Image"]==image
+    check(k["State"]["Running"] and p["State"]["Running"],"CONTAINERS_RUNNING")
+    check(k["Config"]["Image"]==image,"PINNED_IMAGE")
     labels=k["Config"]["Labels"]
-    assert labels["com.docker.compose.project"]=="smm-private-staging"
-    assert labels["com.docker.compose.service"]=="keycloak"
+    check(labels["com.docker.compose.project"]=="smm-private-staging","COMPOSE_PROJECT")
+    check(labels["com.docker.compose.service"]=="keycloak","COMPOSE_SERVICE")
     paths=[base+"/compose.yml",os.path.expanduser("~/.smm-public-connection/realm-import.yml"),os.path.expanduser("~/.mail-manager-oauth-candidate/realm-import.yml")]
-    assert labels["com.docker.compose.project.config_files"]==",".join(paths)
-    assert labels["com.docker.compose.project.working_dir"]==base
-    assert run("docker","port",kc,"8443/tcp").decode().strip()=="127.0.0.1:18445"
-    assert not run("docker","port",pg).strip()
+    check(labels["com.docker.compose.project.config_files"]==",".join(paths),"COMPOSE_FILES")
+    check(labels["com.docker.compose.project.working_dir"]==base,"COMPOSE_WORKDIR")
+    check(run("docker","port",kc,"8443/tcp").decode().strip()=="127.0.0.1:18445","ISSUER_LOOPBACK")
+    check(not run("docker","port",pg).strip(),"DATABASE_NOT_EXPOSED")
+    passed("CONTAINER_BINDINGS")
     cmd=["docker","compose","--project-name","smm-private-staging","--project-directory",base]
     for path in paths:cmd+=["-f",path]
+    stage="COMPOSE_RENDER"
     cfg=json.loads(run(*cmd,"config","--format","json"))
     svc=cfg["services"]["keycloak"]
-    assert svc["image"]==image and svc["command"]==k["Config"]["Cmd"]
+    check(svc["image"]==image,"COMPOSE_IMAGE")
+    check(svc["command"]==k["Config"]["Cmd"],"COMPOSE_COMMAND_MATCH")
     expected=["start","--import-realm","--features=resource-indicators","--db=postgres","--db-url-host=postgres","--db-url-database=smmidentity","--db-username=smmidentity","--cache=local","--hostname=https://localhost:18443","--https-certificate-file=/lab/tls.crt","--https-certificate-key-file=/lab/tls.key"]
-    assert k["Config"]["Cmd"]==expected
-    assert k["Config"]["Entrypoint"]==["/opt/keycloak/bin/kc.sh"]
-    assert not svc.get("entrypoint") and not svc.get("container_name")
+    check(k["Config"]["Cmd"]==expected,"EXPECTED_COMMAND")
+    check(k["Config"]["Entrypoint"]==["/opt/keycloak/bin/kc.sh"],"KEYCLOAK_ENTRYPOINT")
+    check(not svc.get("entrypoint") and not svc.get("container_name"),"NO_ENTRYPOINT_OVERRIDE")
+    passed("COMPOSE_COMMAND")
+    stage="IMAGE_DEFAULT_ENVIRONMENT"
+    pinned=json.loads(run("docker","image","inspect",image))[0]
+    check(pinned["Id"]==k["Image"],"EXACT_IMAGE_ID")
     liveenv=dict(item.split("=",1) for item in k["Config"]["Env"])
     desired=svc.get("environment",{})
-    assert isinstance(desired,dict) and desired.get("KC_DB_PASSWORD")
-    assert all(v is not None and liveenv.get(key)==str(v) for key,v in desired.items())
-    assert all(key in desired for key in liveenv if key.startswith("KC_"))
-    # Same image, database settings, read-only bind mounts and private network.
+    check(isinstance(desired,dict) and bool(desired.get("KC_DB_PASSWORD")),"DB_CREDENTIAL_PRESENT")
+    # Docker inherits image ENV defaults. Compare every live KC_* value with the
+    # actual immutable image plus Compose overrides, never print values.
+    defaults=dict(item.split("=",1) for item in pinned["Config"].get("Env",[]))
+    mismatches=[key for key,v in desired.items() if v is None or liveenv.get(key)!=str(v)]
+    check(not mismatches,"COMPOSE_ENVIRONMENT_MATCH")
+    inherited={key:value for key,value in defaults.items() if key.startswith("KC_") and key not in desired}
+    check(all(liveenv.get(key)==value for key,value in inherited.items()),"IMAGE_ENVIRONMENT_MATCH")
+    check(all(key in desired or key in inherited for key in liveenv if key.startswith("KC_")),"NO_UNKNOWN_KEYCLOAK_ENV")
+    passed("ENVIRONMENT_BINDINGS")
+    stage="MOUNT_INVENTORY"
     mounts={(m["Source"],m["Destination"],m["RW"]) for m in k["Mounts"]}
     wanted={(m["source"],m["target"],not m.get("read_only",False)) for m in svc.get("volumes",[])}
-    assert mounts==wanted and all(m["type"]=="bind" and m.get("read_only") for m in svc["volumes"])
+    check(mounts==wanted,"MOUNTS_MATCH")
+    check(all(m["type"]=="bind" and m.get("read_only") for m in svc["volumes"]),"READONLY_BIND_MOUNTS")
+    passed("MOUNT_BINDINGS")
     kn=set(k["NetworkSettings"]["Networks"]);pn=set(p["NetworkSettings"]["Networks"])
-    assert len(kn)==1 and kn==pn
+    check(len(kn)==1 and kn==pn,"SAME_PRIVATE_NETWORK")
+    stage="NETWORK_INSPECT"
     network=json.loads(run("docker","network","inspect",next(iter(kn))))[0]
-    assert set(network["Containers"])=={k["Id"],p["Id"]}
-    assert network["Labels"]["com.docker.compose.project"]=="smm-private-staging"
+    check(set(network["Containers"])=={k["Id"],p["Id"]},"ONLY_EXPECTED_NETWORK_MEMBERS")
+    check(network["Labels"]["com.docker.compose.project"]=="smm-private-staging","NETWORK_PROJECT")
     print("EXACT_COMPOSE_AND_PRIVATE_DATABASE_OK")
 except Exception as e:
-    print("RECOVERY_PREFLIGHT_STOPPED",type(e).__name__,file=sys.stderr)
+    print("RECOVERY_PREFLIGHT_STOPPED",stage,type(e).__name__,file=sys.stderr)
+    print("NO_RECOVERY_MUTATION_ATTEMPTED",file=sys.stderr)
     sys.exit(1)
 PY
 inventory(){
