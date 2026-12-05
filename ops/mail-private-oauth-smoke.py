@@ -49,7 +49,7 @@ class Form(HTMLParser):
         if tag == "form" and d.get("id") == "kc-form-login":
             self.action = d.get("action")
 
-def run(root, origin, reads=False, ledger_id=None):
+def run(root, origin, reads=False, ledger_id=None, prepare=False):
     s = root.lstat()
     require(stat.S_ISDIR(s.st_mode) and s.st_uid == os.getuid() and s.st_mode & 0o077 == 0
             and root.resolve() == root, "unsafe private directory")
@@ -134,7 +134,7 @@ def run(root, origin, reads=False, ledger_id=None):
     challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     state=secrets.token_hex(24)
     query=urllib.parse.urlencode(dict(client_id=rp["clientId"],response_type="code",redirect_uri=callback,
-        scope="mail:read",state=state,response_mode="query",code_challenge=challenge,code_challenge_method="S256",
+        scope="mail:read mail:prepare" if prepare else "mail:read",state=state,response_mode="query",code_challenge=challenge,code_challenge_method="S256",
         resource=resource,ui_locales="es-ES"))
     status,login_headers,body=send(browser,endpoint+"auth?"+query)
     require(status==200,"login page unavailable")
@@ -158,10 +158,14 @@ def run(root, origin, reads=False, ledger_id=None):
     require(status==200,"token exchange failed")
     tokens=json.loads(body)
     refresh=tokens["refresh_token"]
+    expected_scope={"mail:read","mail:prepare"} if prepare else {"mail:read"}
     expected_tools={"mail_get_status"} | ({"mail_list_groups","mail_list_messages","mail_read_message"} if reads else set())
     if ledger_id is not None:
         require(reads and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",ledger_id),"invalid receipt reference")
         expected_tools |= {"mail_check_contact","mail_get_receipt"}
+    if prepare:
+        require(reads and ledger_id is not None,"prepare smoke requires existing reads")
+        expected_tools.add("mail_prepare_draft")
     def check_status(token, live=False):
         result=parse_rpc(rpc("initialize",dict(protocolVersion="2025-03-26",capabilities={},
             clientInfo=dict(name="mail-private-smoke",version="1")),token))
@@ -194,6 +198,12 @@ def run(root, origin, reads=False, ledger_id=None):
         require(json.loads(called["content"][0]["text"])==payload,"modern tool result mismatch")
         require(modern("server/discover",overrides={"Mcp-Method":"tools/list"})[0]==400,"method mismatch accepted")
         require(modern("tools/call",{"name":"mail_get_status","arguments":{}},{"Mcp-Name":"mail_send_approved"})[0]==400,"name mismatch accepted")
+        if prepare:
+            descriptor=next(t for t in listed["tools"] if t["name"]=="mail_prepare_draft")
+            require(descriptor.get("_meta",{}).get("securitySchemes")==[{"type":"oauth2","scopes":["mail:read","mail:prepare"]}],"prepare tool grant mismatch")
+            schema=descriptor.get("inputSchema",{})
+            require(set(schema.get("properties",{}))=={"brand","outreach","snapshot"} and schema.get("additionalProperties") is False,"prepare input contract mismatch")
+            print("LIVE_PREPARE_DISCOVERY_ONLY_OK",flush=True)
         print("LIVE_MODERN_MCP_DISCOVERY_LIST_CALL_OK",flush=True)
         if reads:
             def call(name, arguments):
@@ -237,6 +247,7 @@ def run(root, origin, reads=False, ledger_id=None):
     def revoke(token):
         return send(session(),endpoint+"revoke",dict(token=token,token_type_hint="refresh_token"),basic)
     try:
+        require(set(tokens.get("scope","").split(" "))==expected_scope,"issued scope mismatch")
         check_status(tokens["access_token"],live=reads and ledger_id is None)
         print("LIVE_OWNER_PKCE_READS_OK" if reads else "LIVE_OWNER_PKCE_STATUS_ONLY_OK",flush=True)
         status,_,body=send(session(),endpoint+"token",dict(grant_type="refresh_token",client_id=rp["clientId"],
@@ -244,6 +255,7 @@ def run(root, origin, reads=False, ledger_id=None):
         require(status==200,"refresh failed")
         renewed=json.loads(body)
         refresh=renewed["refresh_token"]
+        require(set(renewed.get("scope","").split(" "))==expected_scope,"refresh scope mismatch")
         check_status(renewed["access_token"])
         print("LIVE_REFRESH_OK",flush=True)
         status,_,_=revoke(refresh)
@@ -258,6 +270,7 @@ def run(root, origin, reads=False, ledger_id=None):
             try: revoke(refresh)
             except Exception: pass
     print("MAIL_PRIVATE_OAUTH_LEDGER_CERTIFIED" if ledger_id is not None else "MAIL_PRIVATE_OAUTH_READS_CERTIFIED" if reads else "MAIL_PRIVATE_OAUTH_CERTIFIED",flush=True)
+    if prepare: print("MAIL_PRIVATE_OAUTH_PREPARE_DISCOVERY_CERTIFIED_NO_RESERVATION",flush=True)
     print("NO_CALLBACK_CONTACTED_NO_EMAIL_SENT",flush=True)
 
 if __name__=="__main__":
@@ -267,12 +280,12 @@ if __name__=="__main__":
             run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com")
         elif sys.argv[1:]==["--private-read-smoke"]:
             run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com",reads=True)
-        elif sys.argv[1:]==["--private-ledger-smoke"]:
+        elif sys.argv[1:] in (["--private-ledger-smoke"],["--private-prepare-discovery"]):
             raw=sys.stdin.read(256)
             require(len(raw)<256,"receipt input limit")
             value=json.loads(raw)
             require(isinstance(value,dict) and set(value)=={"id"} and isinstance(value["id"],str),"receipt input invalid")
-            run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com",reads=True,ledger_id=value["id"])
+            run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com",reads=True,ledger_id=value["id"],prepare=sys.argv[1]=="--private-prepare-discovery")
         elif sys.argv[1:]==["--ci-fixture"] and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted":
             run(pathlib.Path(os.environ["LAB_DIR"])/"fixture","https://mail.example.invalid")
         else:
