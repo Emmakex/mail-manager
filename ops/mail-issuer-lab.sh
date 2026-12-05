@@ -8,9 +8,14 @@ umask 077
 WORK="$(mktemp -d)"
 NAME="mail-issuer-lab-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
 GATEWAY_PID=""
+PG="$NAME-pg"
+NET="$NAME-net"
+VOL="$NAME-data"
 cleanup() {
   if [ -n "$GATEWAY_PID" ]; then kill "$GATEWAY_PID" 2>/dev/null || true; wait "$GATEWAY_PID" 2>/dev/null || true; fi
-  docker rm -fv "$NAME" >/dev/null 2>&1 || true
+  docker rm -fv "$NAME" "$PG" >/dev/null 2>&1 || true
+  docker network rm "$NET" >/dev/null 2>&1 || true
+  docker volume rm "$VOL" >/dev/null 2>&1 || true
   rm -rf -- "$WORK"
 }
 trap cleanup EXIT
@@ -19,24 +24,74 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
   -addext 'subjectAltName=DNS:localhost' \
   -keyout "$WORK/tls.key" -out "$WORK/tls.crt" >/dev/null 2>&1
 python3 ops/mail-issuer-lab.py prepare
+python3 ops/mail-issuer-lab.py prepare-existing
 # Only generated disposable test fixtures are readable by the container UID.
 chmod 755 "$WORK"
-chmod 644 "$WORK/tls.key" "$WORK/tls.crt" "$WORK/fixture/mail-manager-realm.json"
+chmod 644 "$WORK/tls.key" "$WORK/tls.crt" "$WORK/fixture/mail-manager-realm.json" "$WORK/existing/mail-manager-realm.json"
 docker pull quay.io/keycloak/keycloak:26.8.2 >/dev/null
 IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' quay.io/keycloak/keycloak:26.8.2)"
 [[ "$IMAGE" =~ ^quay\.io/keycloak/keycloak@sha256:[0-9a-f]{64}$ ]]
 printf 'MAIL_LAB_TESTED_IMAGE=%s\n' "$IMAGE"
-docker run -d --name "$NAME" -p 127.0.0.1:18445:8443 \
-  -v "$WORK/fixture/mail-manager-realm.json:/opt/keycloak/data/import/mail-manager-realm.json:ro" \
-  -v "$WORK/tls.crt:/lab/tls.crt:ro" -v "$WORK/tls.key:/lab/tls.key:ro" \
-  "$IMAGE" start-dev --import-realm --features=resource-indicators \
-  --hostname=https://localhost:18445 --https-certificate-file=/lab/tls.crt --https-certificate-key-file=/lab/tls.key >/dev/null
+# A private disposable PostgreSQL volume survives only the Keycloak container recreation.
+docker pull postgres:17-alpine >/dev/null
+PG_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' postgres:17-alpine)"
+[[ "$PG_IMAGE" =~ ^postgres@sha256:[0-9a-f]{64}$ ]]
+printf 'MAIL_LAB_POSTGRES_IMAGE=%s\n' "$PG_IMAGE"
+python3 - "$WORK" <<'PY'
+import pathlib,secrets,sys
+root=pathlib.Path(sys.argv[1])
+password=secrets.token_hex(32)
+(root/"postgres.env").write_text("POSTGRES_USER=identity\nPOSTGRES_DB=identity\nPOSTGRES_PASSWORD="+password+"\n")
+(root/"keycloak.env").write_text("KC_DB_PASSWORD="+password+"\n")
+PY
+docker network create "$NET" >/dev/null
+docker volume create "$VOL" >/dev/null
+docker run -d --name "$PG" --network "$NET" --network-alias postgres \
+  --env-file "$WORK/postgres.env" -v "$VOL:/var/lib/postgresql/data" "$PG_IMAGE" >/dev/null
 READY=0
-for i in $(seq 1 90); do
-  if curl --silent --fail --max-time 2 --cacert "$WORK/tls.crt" 'https://localhost:18445/realms/mail-manager/.well-known/openid-configuration' >/dev/null; then READY=1; break; fi
+for i in $(seq 1 60); do
+  if docker exec "$PG" pg_isready -h 127.0.0.1 -U identity -d identity >/dev/null 2>&1; then READY=1; break; fi
   sleep 2
 done
-test "$READY" = 1 || { echo 'Disposable issuer failed readiness'; exit 1; }
+test "$READY" = 1 || { echo 'Disposable database failed readiness'; exit 1; }
+start_issuer() {
+  docker run -d --name "$NAME" --network "$NET" -p 127.0.0.1:18445:8443 \
+    --env-file "$WORK/keycloak.env" \
+    -v "$WORK/existing/mail-manager-realm.json:/opt/keycloak/data/import/existing-fixture-realm.json:ro" \
+    -v "$WORK/tls.crt:/lab/tls.crt:ro" -v "$WORK/tls.key:/lab/tls.key:ro" \
+    "$@" "$IMAGE" start --import-realm --features=resource-indicators \
+    --db=postgres --db-url-host=postgres --db-url-database=identity --db-username=identity --cache=local \
+    --hostname=https://localhost:18445 --https-certificate-file=/lab/tls.crt --https-certificate-key-file=/lab/tls.key >/dev/null
+}
+wait_realm() {
+  local READY=0
+  for i in $(seq 1 90); do
+    if curl --silent --fail --max-time 2 --cacert "$WORK/tls.crt" "https://localhost:18445/realms/$1/.well-known/openid-configuration" >/dev/null; then READY=1; break; fi
+    sleep 2
+  done
+  test "$READY" = 1 || { echo 'Disposable issuer failed readiness'; exit 1; }
+}
+count_realm() {
+  case "$1" in existing-fixture|mail-manager) ;; *) return 1;; esac
+  docker exec "$PG" psql -U identity -d identity -Atqc "SELECT count(*) FROM realm WHERE name='$1';"
+}
+start_issuer
+wait_realm existing-fixture
+test "$(count_realm existing-fixture)" = 1
+test "$(count_realm mail-manager)" = 0
+NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-existing
+# Check a disposable database backup can be parsed. This is not a restore rehearsal.
+docker exec "$PG" pg_dump -U identity -d identity -Fc > "$WORK/identity.dump"
+test -s "$WORK/identity.dump"
+docker exec -i "$PG" pg_restore -l < "$WORK/identity.dump" >/dev/null
+echo 'PASS: disposable PostgreSQL backup archive readable'
+docker rm -f "$NAME" >/dev/null
+start_issuer -v "$WORK/fixture/mail-manager-realm.json:/opt/keycloak/data/import/mail-manager-realm.json:ro"
+wait_realm mail-manager
+test "$(count_realm existing-fixture)" = 1
+test "$(count_realm mail-manager)" = 1
+NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-existing
+echo 'PASS: second realm imported; existing realm login and token lifecycle preserved'
 NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify
 node src/oauth-gateway.ts "$WORK/fixture" "$WORK/tls.crt" &
 GATEWAY_PID=$!

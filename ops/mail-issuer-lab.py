@@ -49,9 +49,14 @@ class Form(HTMLParser):
         if tag=="form" and d.get("id")=="kc-form-login":
             self.action=d.get("action")
 
-def verify(gateway=False):
+def verify(gateway=False, existing=False):
+    fixture=ROOT/"existing" if existing else FIXTURE
+    origin="https://existing.example.invalid" if existing else ORIGIN
+    callback="https://chatgpt.com/connector/oauth/existing-ci-fixture" if existing else CALLBACK
+    realm_name="existing-fixture" if existing else "mail-manager"
+    scope="existing:read" if existing else "mail:read"
     def read(name):
-        return json.loads((FIXTURE/name).read_text())
+        return json.loads((fixture/name).read_text())
     owner=read("owner-login.json")
     rp=read("chatgpt-client.json")
     policy=read("resource-policy.json")
@@ -63,7 +68,7 @@ def verify(gateway=False):
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),NoRedirect())
     def send(op,url,fields=None,credentials=None):
         parsed=urllib.parse.urlsplit(url)
-        assert parsed.scheme=="https" and parsed.netloc=="mail.example.invalid" and parsed.path.startswith("/realms/mail-manager/"),"unexpected upstream URL"
+        assert parsed.scheme=="https" and parsed.netloc==urllib.parse.urlsplit(origin).netloc and parsed.path.startswith("/realms/"+realm_name+"/"),"unexpected upstream URL"
         headers={"Host":"mail.example.invalid" if gateway else "localhost:18445"}
         if credentials:
             encoded=":".join(urllib.parse.quote_plus(v,safe="") for v in credentials)
@@ -110,7 +115,7 @@ def verify(gateway=False):
         verifier=secrets.token_urlsafe(48)
         challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         state=secrets.token_hex(24)
-        params=dict(client_id=rp["clientId"],response_type="code",redirect_uri=CALLBACK,scope="mail:read",
+        params=dict(client_id=rp["clientId"],response_type="code",redirect_uri=callback,scope=scope,
                     state=state,response_mode="query",code_challenge=challenge,code_challenge_method="S256",resource=resource,ui_locales="es-ES")
         status,_,body=send(browser,meta["authorization_endpoint"]+"?"+urllib.parse.urlencode(params))
         assert status==200,"login form unavailable"
@@ -120,7 +125,7 @@ def verify(gateway=False):
                              dict(username=owner["username"],password=owner["password"],credentialId=""))
         assert status in (301,302,303,307,308),"login did not redirect"
         loc=urllib.parse.urlsplit(headers["Location"])
-        cb=urllib.parse.urlsplit(CALLBACK)
+        cb=urllib.parse.urlsplit(callback)
         assert (loc.scheme,loc.netloc,loc.path)==(cb.scheme,cb.netloc,cb.path),"callback mismatch"
         q=urllib.parse.parse_qs(loc.query)
         assert q.get("state")==[state] and len(q.get("code",[]))==1,"callback state/code mismatch"
@@ -128,13 +133,22 @@ def verify(gateway=False):
     credentials=(rp["clientId"],rp["clientSecret"])
     def exchange(code,verifier,requested_resource=resource,auth=credentials):
         return send(session(),meta["token_endpoint"],dict(grant_type="authorization_code",
-            client_id=rp["clientId"],code=code,code_verifier=verifier,redirect_uri=CALLBACK,resource=requested_resource),auth)
+            client_id=rp["clientId"],code=code,code_verifier=verifier,redirect_uri=callback,resource=requested_resource),auth)
     code,verifier=authorize()
     status,_,body=exchange(code,verifier)
     assert status==200,"confidential token exchange failed"
     tokens=json.loads(body)
     print("PASS: exact callback and S256 confidential authorization code exchange",flush=True)
     def check_mcp(token):
+        if existing:
+            status,_,body=send(session(),meta["introspection_endpoint"],{"token":token},
+                              (rs["clientId"],rs["clientSecret"]))
+            assert status==200,"existing fixture introspection unavailable"
+            claims=json.loads(body)
+            assert claims.get("active") is True and claims.get("iss")==issuer and claims.get("sub")==policy["subject"],"existing identity changed"
+            assert claims.get("client_id")==rp["clientId"] and claims.get("aud") in (resource,[resource]) and claims.get("scope")==scope,"existing binding changed"
+            print("PASS: existing realm identity, credentials and audience preserved",flush=True)
+            return
         if gateway:
             path="/mcp/mail-manager"
             def rpc(method,params,id=1,auth=token):
@@ -155,7 +169,7 @@ def verify(gateway=False):
         result=subprocess.run(["node","ops/mail-issuer-policy-check.ts"],input=json.dumps(fixture),text=True,timeout=30)
         assert result.returncode==0,"real MCP resource policy or status test failed"
     check_mcp(tokens["access_token"])
-    for kind in ("wrong-verifier","wrong-resource","wrong-secret"):
+    for kind in (() if existing else ("wrong-verifier","wrong-resource","wrong-secret")):
         code,verifier=authorize()
         status,_,_=exchange(code, secrets.token_urlsafe(48) if kind=="wrong-verifier" else verifier,
             "https://other.example.invalid/mcp" if kind=="wrong-resource" else resource,
@@ -180,8 +194,14 @@ if __name__=="__main__":
     try:
         if sys.argv[1]=="prepare":
             realm.write_private_package(FIXTURE,ORIGIN,CALLBACK)
-        elif sys.argv[1] in ("verify","gateway"):
-            verify(sys.argv[1]=="gateway")
+        elif sys.argv[1]=="prepare-existing":
+            # Separate synthetic realm, client, scope, user and credentials. Never uses SMM data.
+            realm.REALM="existing-fixture"
+            realm.CLIENT="existing-fixture-chatgpt"
+            realm.SCOPE="existing:read"
+            realm.write_private_package(ROOT/"existing","https://existing.example.invalid","https://chatgpt.com/connector/oauth/existing-ci-fixture")
+        elif sys.argv[1] in ("verify","gateway","verify-existing"):
+            verify(sys.argv[1]=="gateway",sys.argv[1]=="verify-existing")
         else:
             raise ValueError()
     except Exception as exc:
