@@ -180,11 +180,22 @@ def summarize_selected(payload, brand, ref, validity):
 
 def process_queue(read, write, status_check, inbox_check=None, selected_check=None,
                   commercial_read=None, prepare_check=None, receipt_check=None, contact_check=None, send_check=None,
-                  attachment_check=None):
+                  attachment_check=None, only_prepare=None):
     # One request per invocation bounds IMAP work and preserves timer fairness.
     rows = read("A1:F200")
-    jobs = list(pending_jobs(rows, allow_reviewed=send_check is not None and receipt_check is not None and commercial_read is not None,
-                             allow_drive=attachment_check is not None))[:1]
+    if only_prepare is None:
+        jobs = list(pending_jobs(rows, allow_reviewed=send_check is not None and receipt_check is not None and commercial_read is not None,
+                                 allow_drive=attachment_check is not None))[:1]
+    else:
+        # Exact whole pending row, not just a mutable ID. Never fall through to
+        # another job or to the optional reviewed-send/attachment branches.
+        if (not isinstance(only_prepare,list) or len(only_prepare)!=6 or
+                only_prepare[1]!="mail_prepare_draft" or only_prepare[3]!="Pendiente" or
+                send_check is not None or attachment_check is not None):
+            raise ValueError("Invalid targeted preparation")
+        jobs=[(n,j) for n,j in pending_jobs(rows) if j==only_prepare]
+        if len(jobs)!=1:
+            raise ValueError("Targeted preparation changed")
     count = 0
     for number, job in jobs:
         try:
