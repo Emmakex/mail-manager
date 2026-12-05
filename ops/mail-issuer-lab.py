@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import secrets
+import socket
 import ssl
 import subprocess
 import sys
@@ -36,6 +37,21 @@ class LocalGateway(urllib.request.HTTPSHandler):
     def https_open(self, req):
         return self.do_open(lambda host, **kw: http.client.HTTPConnection("127.0.0.1",18082,**kw),req)
 
+class EdgeConnection(http.client.HTTPSConnection):
+    """Connect only to fixture loopback, with the synthetic public hostname verified by TLS."""
+    def connect(self):
+        raw=socket.create_connection(("127.0.0.1",18447),self.timeout)
+        try:
+            self.sock=self._context.wrap_socket(raw,server_hostname="mail.example.invalid")
+        except Exception:
+            raw.close()
+            raise
+
+class EdgeTLS(urllib.request.HTTPSHandler):
+    def https_open(self,req):
+        return self.do_open(lambda host,**kw: EdgeConnection("mail.example.invalid",18447,**kw),
+                            req,context=self._context)
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         return None
@@ -44,12 +60,17 @@ class Form(HTMLParser):
     def __init__(self):
         super().__init__()
         self.action=None
+        self.assets=[]
     def handle_starttag(self,tag,attrs):
         d=dict(attrs)
         if tag=="form" and d.get("id")=="kc-form-login":
             self.action=d.get("action")
+        if tag=="link" and d.get("rel")=="stylesheet" and d.get("href"):
+            self.assets.append(d["href"])
+        if tag=="script" and d.get("src"):
+            self.assets.append(d["src"])
 
-def verify(gateway=False, existing=False):
+def verify(gateway=False, existing=False, edge=False):
     fixture=ROOT/"existing" if existing else FIXTURE
     origin="https://existing.example.invalid" if existing else ORIGIN
     callback="https://chatgpt.com/connector/oauth/existing-ci-fixture" if existing else CALLBACK
@@ -63,8 +84,10 @@ def verify(gateway=False, existing=False):
     rs=read("introspection.json")
     issuer,resource=policy["issuer"],policy["resource"]
     context=ssl.create_default_context(cafile=str(ROOT/"tls.crt"))
+    edge_context=ssl.create_default_context(cafile=str(ROOT/"edge"/"edge.crt")) if edge else None
     def session():
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}),LocalGateway() if gateway else LocalTLS(context=context),
+        transport=EdgeTLS(context=edge_context) if edge else LocalGateway() if gateway else LocalTLS(context=context)
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}),transport,
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),NoRedirect())
     def send(op,url,fields=None,credentials=None):
         parsed=urllib.parse.urlsplit(url)
@@ -81,7 +104,7 @@ def verify(gateway=False, existing=False):
             with res:
                 return res.code,res.headers,res.read(262144).decode()
     def rpc_path(path,method="GET",message=None,token=None):
-        c=http.client.HTTPConnection("127.0.0.1",18082,timeout=15)
+        c=EdgeConnection("mail.example.invalid",18447,timeout=15,context=edge_context) if edge else http.client.HTTPConnection("127.0.0.1",18082,timeout=15)
         headers={"Host":"mail.example.invalid","Content-Type":"application/json","Accept":"application/json, text/event-stream"}
         if token: headers["Authorization"]="Bearer "+token
         try:
@@ -121,6 +144,23 @@ def verify(gateway=False, existing=False):
         assert status==200,"login form unavailable"
         form=Form();form.feed(body)
         assert form.action,"login form missing"
+        if edge:
+            assert 0<len(form.assets)<=32,"unexpected login asset inventory"
+            css=0
+            for asset in dict.fromkeys(form.assets):
+                url=urllib.parse.urljoin(origin+"/",asset)
+                parsed=urllib.parse.urlsplit(url)
+                assert parsed.scheme=="https" and parsed.netloc=="mail.example.invalid" and parsed.path.startswith("/resources/"),"unexpected login asset origin"
+                request=urllib.request.Request(url,headers={"Host":"mail.example.invalid"})
+                with browser.open(request,timeout=15) as result:
+                    assert result.status==200,"login asset unavailable"
+                    payload=result.read(4*1024*1024+1)
+                    assert 0<len(payload)<=4*1024*1024,"login asset size invalid"
+                    if parsed.path.endswith(".css"):
+                        assert result.headers.get_content_type()=="text/css","invalid stylesheet response"
+                        css+=1
+            assert css>0,"no stylesheets verified"
+            print("PASS: login page linked assets over verified Caddy TLS",flush=True)
         status,headers,_=send(browser,urllib.parse.urljoin(issuer+"/",form.action),
                              dict(username=owner["username"],password=owner["password"],credentialId=""))
         assert status in (301,302,303,307,308),"login did not redirect"
@@ -200,8 +240,8 @@ if __name__=="__main__":
             realm.CLIENT="existing-fixture-chatgpt"
             realm.SCOPE="existing:read"
             realm.write_private_package(ROOT/"existing","https://existing.example.invalid","https://chatgpt.com/connector/oauth/existing-ci-fixture")
-        elif sys.argv[1] in ("verify","gateway","verify-existing"):
-            verify(sys.argv[1]=="gateway",sys.argv[1]=="verify-existing")
+        elif sys.argv[1] in ("verify","gateway","verify-existing","edge"):
+            verify(sys.argv[1] in ("gateway","edge"),sys.argv[1]=="verify-existing",sys.argv[1]=="edge")
         else:
             raise ValueError()
     except Exception as exc:

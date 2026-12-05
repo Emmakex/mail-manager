@@ -8,10 +8,14 @@ umask 077
 WORK="$(mktemp -d)"
 NAME="mail-issuer-lab-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
 GATEWAY_PID=""
+BRIDGE_PID=""
+EDGE_NAME="$NAME-edge"
 PG="$NAME-pg"
 NET="$NAME-net"
 VOL="$NAME-data"
 cleanup() {
+  docker rm -fv "$EDGE_NAME" >/dev/null 2>&1 || true
+  if [ -n "$BRIDGE_PID" ]; then kill "$BRIDGE_PID" 2>/dev/null || true; wait "$BRIDGE_PID" 2>/dev/null || true; fi
   if [ -n "$GATEWAY_PID" ]; then kill "$GATEWAY_PID" 2>/dev/null || true; wait "$GATEWAY_PID" 2>/dev/null || true; fi
   docker rm -fv "$NAME" "$PG" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
@@ -118,3 +122,49 @@ for i in $(seq 1 30); do
 done
 test "$READY" = 1 || { echo 'Mail gateway failed readiness'; exit 1; }
 NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py gateway
+
+# Real Caddy container + actual systemd socket activation/proxy binary; runner-only TLS.
+# Mount only edge fixtures, never the identity database archive or realm credentials.
+EDGE_DIR="$WORK/edge"
+mkdir -m 700 "$EDGE_DIR"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=mail.example.invalid' \
+  -addext 'subjectAltName=DNS:mail.example.invalid' \
+  -keyout "$EDGE_DIR/edge.key" -out "$EDGE_DIR/edge.crt" >/dev/null 2>&1
+{
+  printf '{\n    admin off\n    auto_https disable_redirects\n}\n'
+  sed -e 's/mail-mcp\.kairoseth\.com/mail.example.invalid/g' \
+      -e 's/^mail\.example\.invalid {/https:\/\/mail.example.invalid:8443 {\n    tls \/lab\/edge.crt \/lab\/edge.key/' \
+      ops/mail-mcp.kairoseth.com.caddy.example
+} > "$EDGE_DIR/Caddyfile"
+test -x /usr/lib/systemd/systemd-socket-proxyd
+command -v systemd-socket-activate >/dev/null
+systemd-socket-activate --listen="$EDGE_DIR/.mail-manager-gateway.sock" \
+  /usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:18082 >/dev/null 2>&1 &
+BRIDGE_PID=$!
+READY=0
+for i in $(seq 1 30); do
+  if [ -S "$EDGE_DIR/.mail-manager-gateway.sock" ]; then READY=1; break; fi
+  sleep 1
+done
+test "$READY" = 1 || { echo 'Disposable socket failed readiness'; exit 1; }
+chmod 600 "$EDGE_DIR/.mail-manager-gateway.sock"
+test "$(stat -c '%a' "$EDGE_DIR/.mail-manager-gateway.sock")" = 600
+docker pull caddy:2-alpine >/dev/null
+CADDY_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' caddy:2-alpine)"
+[[ "$CADDY_IMAGE" =~ ^caddy@sha256:[0-9a-f]{64}$ ]]
+printf 'MAIL_LAB_CADDY_IMAGE=%s\n' "$CADDY_IMAGE"
+docker run --rm --network none \
+  -v "$EDGE_DIR:/lab:ro" -v "$EDGE_DIR:/etc/caddy/sites:ro" \
+  "$CADDY_IMAGE" caddy validate --config /lab/Caddyfile --adapter caddyfile >/dev/null 2>&1
+docker run -d --name "$EDGE_NAME" --user 0:0 -p 127.0.0.1:18447:8443 \
+  -v "$EDGE_DIR:/lab:ro" -v "$EDGE_DIR:/etc/caddy/sites:ro" \
+  "$CADDY_IMAGE" caddy run --config /lab/Caddyfile --adapter caddyfile >/dev/null
+READY=0
+for i in $(seq 1 30); do
+  if curl --noproxy '*' --resolve mail.example.invalid:18447:127.0.0.1 --cacert "$EDGE_DIR/edge.crt" \
+    -fsS --max-time 3 'https://mail.example.invalid:18447/.well-known/oauth-protected-resource/mcp/mail-manager' >/dev/null 2>&1; then READY=1; break; fi
+  sleep 1
+done
+test "$READY" = 1 || { echo 'Disposable Caddy TLS edge failed readiness'; exit 1; }
+NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py edge
+echo 'PASS: actual Caddy TLS, restricted Unix socket bridge and authenticated MCP'
