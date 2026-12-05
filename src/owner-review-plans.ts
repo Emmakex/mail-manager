@@ -25,17 +25,15 @@ export function readReviewableDraft(db:DatabaseSync,id:string):Draft{
   return draft;
 }
 
-export class OwnerReviewPlans{
+class ReviewPlanStore{
   private readonly plans:DatabaseSync;
-  private readonly ledger:DatabaseSync;
-  constructor(plans:DatabaseSync,ledger:DatabaseSync){
-    if(plans===ledger)throw Error('Separate review store required');
-    this.plans=plans;this.ledger=ledger;
+  constructor(plans:DatabaseSync){
+    this.plans=plans;
     // The operator must provision the review store separately from the ledger.
     plans.exec("PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS owner_review_plans(id TEXT PRIMARY KEY,draft_id TEXT NOT NULL,digest TEXT NOT NULL,session_hash TEXT NOT NULL,expires_at INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('pending','consumed','rejected','expired'))); CREATE UNIQUE INDEX IF NOT EXISTS owner_review_single_active ON owner_review_plans(draft_id) WHERE state IN ('pending','consumed'); CREATE TABLE IF NOT EXISTS owner_review_approvals(plan_id TEXT PRIMARY KEY,draft_id TEXT NOT NULL,digest TEXT NOT NULL,decided_at INTEGER NOT NULL,expires_at INTEGER NOT NULL);");
   }
-  begin(draftId:string,ownerSession:string,now=Date.now()){
-    const owner=sessionHash(ownerSession),draft=readReviewableDraft(this.ledger,draftId);
+  begin(draft:Draft,ownerSession:string,now:number){
+    const owner=sessionHash(ownerSession),draftId=draft.id;
     const planId=randomBytes(32).toString('hex'),expiresAt=now+PLAN_TTL;
     this.plans.exec('BEGIN IMMEDIATE');
     try{
@@ -43,28 +41,26 @@ export class OwnerReviewPlans{
       this.plans.prepare("INSERT INTO owner_review_plans VALUES(?,?,?,?,?,'pending')").run(planId,draft.id,draft.digest,owner,expiresAt);
       this.plans.exec('COMMIT');
     }catch(error){this.plans.exec('ROLLBACK');throw error;}
-    return this.preview(planId,ownerSession,now);
+    return this.preview(this.pending(planId,ownerSession,now),draft);
   }
-  private pending(planId:string,ownerSession:string,now:number){
+  pending(planId:string,ownerSession:string,now:number){
     const row=this.plans.prepare("SELECT * FROM owner_review_plans WHERE id=? AND session_hash=? AND state='pending' AND expires_at>?").get(hex.parse(planId),sessionHash(ownerSession),now) as PlanRow|undefined;
     if(!row)throw invalid();
-    const draft=readReviewableDraft(this.ledger,row.draft_id);
-    if(row.digest!==draft.digest)throw invalid();
-    return {row,draft};
+    return row;
   }
-  preview(planId:string,ownerSession:string,now=Date.now()){
-    const {row,draft}=this.pending(planId,ownerSession,now);
+  preview(row:PlanRow,draft:Draft){
+    if(row.draft_id!==draft.id||row.digest!==draft.digest)throw invalid();
     // Browser must render these values as text, never raw HTML from email.
     return {planId:row.id,expiresAt:row.expires_at,draftId:draft.id,digest:draft.digest,
       brand:draft.brand,leadId:draft.leadId,from:draft.from,to:draft.to,subject:draft.subject,
       body:draft.body,basis:draft.basis,evidenceUrl:draft.evidenceUrl,html:htmlBody(draft.body),
       format:'html-v1' as const,attachment:null};
   }
-  decide(raw:unknown,ownerSession:string,now=Date.now()):
+  decide(raw:unknown,ownerSession:string,draft:Draft,now:number):
     {state:'rejected'}|{state:'consumed';manifest:ReviewedApproval}{
     const input=reviewDecisionSchema.parse(raw);
-    const {row,draft}=this.pending(input.planId,ownerSession,now);
-    if(input.draftId!==draft.id||input.digest!==draft.digest)throw invalid();
+    const row=this.pending(input.planId,ownerSession,now);
+    if(row.draft_id!==draft.id||row.digest!==draft.digest||input.draftId!==draft.id||input.digest!==draft.digest)throw invalid();
     // Produce exactly the existing reviewed-send schema, without writing any
     // approval or invoking transport. Persistent publication is a later broker.
     const manifest=input.decision==='approve'?reviewedSchema.parse({
@@ -80,5 +76,63 @@ export class OwnerReviewPlans{
       this.plans.exec('COMMIT');
     }catch(error){this.plans.exec('ROLLBACK');throw error;}
     return manifest?{state:'consumed',manifest}:{state:'rejected'};
+  }
+}
+
+// Existing local synchronous API is retained for isolated tests and tools.
+export class OwnerReviewPlans{
+  private readonly store:ReviewPlanStore;
+  constructor(plans:DatabaseSync,private readonly ledger:DatabaseSync){
+    if(plans===ledger)throw Error('Separate review store required');
+    this.store=new ReviewPlanStore(plans);
+  }
+  begin(draftId:string,session:string,now=Date.now()){
+    return this.store.begin(readReviewableDraft(this.ledger,draftId),session,now);
+  }
+  preview(planId:string,session:string,now=Date.now()){
+    const row=this.store.pending(planId,session,now);
+    return this.store.preview(row,readReviewableDraft(this.ledger,row.draft_id));
+  }
+  decide(raw:unknown,session:string,now=Date.now()){
+    const input=reviewDecisionSchema.parse(raw),row=this.store.pending(input.planId,session,now);
+    return this.store.decide(input,session,readReviewableDraft(this.ledger,row.draft_id),now);
+  }
+}
+export type OwnerDraftReader=(id:string)=>Promise<Draft>;
+export type OwnerReviewApi={
+  begin:(id:string,session:string,now?:number)=>ReturnType<OwnerReviewPlans['begin']>|Promise<ReturnType<OwnerReviewPlans['begin']>>;
+  preview:(id:string,session:string,now?:number)=>ReturnType<OwnerReviewPlans['preview']>|Promise<ReturnType<OwnerReviewPlans['preview']>>;
+  decide:(raw:unknown,session:string,now?:number)=>ReturnType<OwnerReviewPlans['decide']>|Promise<ReturnType<OwnerReviewPlans['decide']>>;
+};
+// Production web service owns only review.sqlite; reads the immutable draft
+// through the separate local reader. Revalidate session/plan after each await.
+export class RemoteOwnerReviewPlans implements OwnerReviewApi{
+  private readonly store:ReviewPlanStore;
+  constructor(plans:DatabaseSync,private readonly read:OwnerDraftReader,private readonly active:(s:string)=>boolean,private readonly clock=Date.now){
+    this.store=new ReviewPlanStore(plans);
+  }
+  private requireSession(session:string){
+    if(!this.active(session))throw invalid();
+  }
+  private async draft(id:string,session:string){
+    this.requireSession(session);
+    const draft=await this.read(z.uuid().parse(id));
+    this.requireSession(session);
+    if(draft.id!==id)throw invalid();
+    return draft;
+  }
+  async begin(id:string,session:string){
+    const draft=await this.draft(id,session);
+    return this.store.begin(draft,session,this.clock());
+  }
+  async preview(id:string,session:string){
+    this.requireSession(session);
+    const row=this.store.pending(id,session,this.clock()),draft=await this.draft(row.draft_id,session);
+    return this.store.preview(this.store.pending(id,session,this.clock()),draft);
+  }
+  async decide(raw:unknown,session:string){
+    this.requireSession(session);
+    const input=reviewDecisionSchema.parse(raw),row=this.store.pending(input.planId,session,this.clock()),draft=await this.draft(row.draft_id,session);
+    return this.store.decide(input,session,draft,this.clock());
   }
 }

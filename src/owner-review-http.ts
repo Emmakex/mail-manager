@@ -4,7 +4,7 @@ import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import * as z from 'zod/v4';
 import {OwnerSessions,OWNER_ORIGIN,ownerPostAllowed,ownerCookie,clearOwnerCookie,readOwnerCookie} from './owner-review-session.ts';
-import type {OwnerReviewPlans} from './owner-review-plans.ts';
+import type {OwnerReviewApi} from './owner-review-plans.ts';
 import {publicationReceiptSchema,type OwnerApprovalPublisher} from './owner-approval-client.ts';
 import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewLocation} from './owner-review-ui.ts';
 const uuid=z.uuid(),hex=z.string().regex(/^[a-f0-9]{64}$/);
@@ -30,7 +30,7 @@ async function form(req:IncomingMessage,keys:string[]){
   if(total!==Number(raw))throw Error('Incomplete body');
   return exact(new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))),keys);
 }
-export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewPlans,now=Date.now,publish?:OwnerApprovalPublisher){
+export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher){
   const loginChallenges=new Map<string,{draftId:string;expires:number}>();
   function loginForm(res:ServerResponse,draftId:string,failed=false){
     for(const [k,v] of loginChallenges)if(v.expires<=now())loginChallenges.delete(k);
@@ -67,7 +67,7 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewPlan
           }
           const planId=hex.parse(exact(url.searchParams,['planId']).planId);
           if(!token||!sessions.authenticated(token))return deny(401);
-          const p=plans.preview(planId,token,now());
+          const p=await plans.preview(planId,token,now());
           return html(res,200,reviewPage(p,sessions.issue(token,{purpose:'decide',planId,draftId:p.draftId,digest:p.digest},p.expiresAt),publish!==undefined));
         }
         if(url.pathname==='/owner/logout'&&!url.search&&sessions.authenticated(token))return html(res,200,logoutPage(sessions.issue(token,{purpose:'logout'})));
@@ -91,7 +91,7 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewPlan
       if(url.pathname==='/owner/begin'){
         const data=await form(req,['draftId','csrf']),draftId=uuid.parse(data.draftId);
         if(!sessions.consume(token,data.csrf,{purpose:'begin',draftId}))return deny(403);
-        const p=plans.begin(draftId,token,now());
+        const p=await plans.begin(draftId,token,now());
         return redirect(res,reviewLocation('planId',p.planId));
       }
       if(url.pathname==='/owner/approve'){
@@ -99,7 +99,7 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewPlan
         const d=await form(req,['planId','draftId','digest','csrf']);
         const planId=hex.parse(d.planId),draftId=uuid.parse(d.draftId),digest=hex.parse(d.digest);
         if(!sessions.consume(token,d.csrf,{purpose:'decide',planId,draftId,digest}))return deny(403);
-        const decision=plans.decide({planId,draftId,digest,decision:'approve'},token,now());
+        const decision=await plans.decide({planId,draftId,digest,decision:'approve'},token,now());
         if(decision.state!=='consumed')throw Error('Unexpected decision');
         // Plan consumed before the only publication attempt. A lost response
         // cannot be treated as a rejection or an instruction to retry.
@@ -115,7 +115,7 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewPlan
         const d=await form(req,['planId','draftId','digest','csrf']);
         const planId=hex.parse(d.planId),draftId=uuid.parse(d.draftId),digest=hex.parse(d.digest);
         if(!sessions.consume(token,d.csrf,{purpose:'decide',planId,draftId,digest}))return deny(403);
-        const result=plans.decide({planId,draftId,digest,decision:'reject'},token,now());
+        const result=await plans.decide({planId,draftId,digest,decision:'reject'},token,now());
         if(result.state!=='rejected')throw Error('Unexpected decision');
         return html(res,200,resultPage('Revisión rechazada','El plan de revisión se ha cerrado. El borrador reservado permanece intacto y no se ha enviado.',true));
       }
