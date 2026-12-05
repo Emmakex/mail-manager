@@ -91,7 +91,7 @@ export async function startMailGateway(dir:string,caPath:string,port=18082){
         res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
         res.end(JSON.stringify(route.target==='resource-metadata'?policy.metadata():authorizationMetadata(c)));return;
       }
-      if(route.kind&&['token','revoke','login'].includes(route.kind)){
+      if(route.kind==='token'||route.kind==='revoke'||route.kind==='login'){
         if(!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(req.headers['content-type']??'')){reply(res,415,'invalid_request');return;}
         if(route.kind==='login'){
           if(req.headers.authorization!==undefined||(req.headers.origin!==undefined&&req.headers.origin!==c.origin)){reply(res,403,'forbidden');return;}
