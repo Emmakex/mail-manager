@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+[Unit]
+Description=Private read-only Mail Manager ledger socket
+[Socket]
+ListenStream=/run/mail-manager-ledger-read.sock
+SocketUser=root
+SocketGroup=mail-manager-oauth
+SocketMode=0660
+RemoveOnStop=yes
+Service=mail-manager-ledger-read.service
+[Install]
+WantedBy=sockets.target
