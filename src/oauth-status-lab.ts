@@ -17,7 +17,7 @@ export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:
       async()=>({content:[{type:'text' as const,text:JSON.stringify({service:'mail-manager',mode:'connection-check',mailboxAccess:!!reads,sendingEnabled:false})}]}));
     if(reads)registerMailboxReads(mcp,reads);
     if(ledger)registerLedgerReads(mcp,ledger);
-    if(write&&prepare)registerCrmPrepare(mcp,prepare);
+    if(prepare)registerCrmPrepare(mcp,write?{prepare}:{challenge:'Bearer resource_metadata="'+policy.metadataUrl+'", error="insufficient_scope", error_description="Authorize CRM draft preparation", scope="mail:read mail:prepare"'});
     return mcp;
   });
   const handler=makeHandler(false),writeHandler=prepare?makeHandler(true):undefined;

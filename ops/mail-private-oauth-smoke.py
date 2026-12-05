@@ -49,7 +49,7 @@ class Form(HTMLParser):
         if tag == "form" and d.get("id") == "kc-form-login":
             self.action = d.get("action")
 
-def run(root, origin, reads=False, ledger_id=None, prepare=False):
+def run(root, origin, reads=False, ledger_id=None, prepare=False, consent_read=False):
     s = root.lstat()
     require(stat.S_ISDIR(s.st_mode) and s.st_uid == os.getuid() and s.st_mode & 0o077 == 0
             and root.resolve() == root, "unsafe private directory")
@@ -163,7 +163,7 @@ def run(root, origin, reads=False, ledger_id=None, prepare=False):
     if ledger_id is not None:
         require(reads and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",ledger_id),"invalid receipt reference")
         expected_tools |= {"mail_check_contact","mail_get_receipt"}
-    if prepare:
+    if prepare or consent_read:
         require(reads and ledger_id is not None,"prepare smoke requires existing reads")
         expected_tools.add("mail_prepare_draft")
     def check_status(token, live=False):
@@ -198,7 +198,7 @@ def run(root, origin, reads=False, ledger_id=None, prepare=False):
         require(json.loads(called["content"][0]["text"])==payload,"modern tool result mismatch")
         require(modern("server/discover",overrides={"Mcp-Method":"tools/list"})[0]==400,"method mismatch accepted")
         require(modern("tools/call",{"name":"mail_get_status","arguments":{}},{"Mcp-Name":"mail_send_approved"})[0]==400,"name mismatch accepted")
-        if prepare:
+        if prepare or consent_read:
             descriptor=next(t for t in listed["tools"] if t["name"]=="mail_prepare_draft")
             require(descriptor.get("_meta",{}).get("securitySchemes")==[{"type":"oauth2","scopes":["mail:read","mail:prepare"]}],"prepare tool grant mismatch")
             schema=descriptor.get("inputSchema",{})
@@ -271,6 +271,7 @@ def run(root, origin, reads=False, ledger_id=None, prepare=False):
             except Exception: pass
     print("MAIL_PRIVATE_OAUTH_LEDGER_CERTIFIED" if ledger_id is not None else "MAIL_PRIVATE_OAUTH_READS_CERTIFIED" if reads else "MAIL_PRIVATE_OAUTH_CERTIFIED",flush=True)
     if prepare: print("MAIL_PRIVATE_OAUTH_PREPARE_DISCOVERY_CERTIFIED_NO_RESERVATION",flush=True)
+    if consent_read: print("MAIL_PRIVATE_OAUTH_READ_GRANT_CONSENT_DISCOVERY_CERTIFIED",flush=True)
     print("NO_CALLBACK_CONTACTED_NO_EMAIL_SENT",flush=True)
 
 if __name__=="__main__":
@@ -280,12 +281,12 @@ if __name__=="__main__":
             run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com")
         elif sys.argv[1:]==["--private-read-smoke"]:
             run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com",reads=True)
-        elif sys.argv[1:] in (["--private-ledger-smoke"],["--private-prepare-discovery"]):
+        elif sys.argv[1:] in (["--private-ledger-smoke"],["--private-prepare-discovery"],["--private-prepare-consent-read"]):
             raw=sys.stdin.read(256)
             require(len(raw)<256,"receipt input limit")
             value=json.loads(raw)
             require(isinstance(value,dict) and set(value)=={"id"} and isinstance(value["id"],str),"receipt input invalid")
-            run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com",reads=True,ledger_id=value["id"],prepare=sys.argv[1]=="--private-prepare-discovery")
+            run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com",reads=True,ledger_id=value["id"],prepare=sys.argv[1]=="--private-prepare-discovery",consent_read=sys.argv[1]=="--private-prepare-consent-read")
         elif sys.argv[1:]==["--ci-fixture"] and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted":
             run(pathlib.Path(os.environ["LAB_DIR"])/"fixture","https://mail.example.invalid")
         else:

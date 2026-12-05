@@ -10,13 +10,16 @@ const preparedSchema=z.strictObject({
   leadId:z.string().regex(/^LEAD-[0-9]{4,12}$/),marca:z.enum(['kairoseth','iaempleado','fliparas']),
   draft_id:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/),estado:z.literal('prepared'),envio_autorizado:z.literal(false)
 });
-export function registerCrmPrepare(mcp:McpServer,prepare:CrmPrepare){
+type PrepareAccess={prepare:CrmPrepare;challenge?:never}|{prepare?:never;challenge:string};
+export function registerCrmPrepare(mcp:McpServer,access:PrepareAccess){
   mcp.registerTool('mail_prepare_draft',{description:'Reserve one existing verified CRM outreach draft by exact snapshot. Explicit request only; never approve or send. Do not retry an uncertain reservation. No raw recipient or email body accepted.',inputSchema:crmPrepareSchema,
     annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},
     _meta:{securitySchemes:[{type:'oauth2',scopes:['mail:read','mail:prepare']}]}},
     async input=>{
+      // A read-token handler has no broker reference. The challenge cannot reserve a draft.
+      if(!access.prepare)return {isError:true,content:[{type:'text' as const,text:'Additional OAuth authorization is required to prepare a CRM draft. No reservation created.'}],_meta:{'mcp/www_authenticate':[access.challenge]}};
       try{
-        const result=preparedSchema.parse(await prepare(input));
+        const result=preparedSchema.parse(await access.prepare(input));
         if(result.outreach!==input.outreach||result.snapshot!==input.snapshot||result.marca!==input.brand)throw Error('reference mismatch');
         return {content:[{type:'text' as const,text:JSON.stringify(result)}]};
       }catch{return {isError:true,content:[{type:'text' as const,text:JSON.stringify({error:'Reservation not confirmed; inspect existing record before any further attempt',no_reintentar:true,envio_autorizado:false})}]};}

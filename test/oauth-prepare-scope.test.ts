@@ -37,9 +37,9 @@ test('authenticated separate MCP dispatch: read cannot reserve, write accepts on
   const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/mcp/mail-manager';
   const rpc=(token:string,method:string,params:unknown={})=>fetch(url,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
   try{
-    assert.doesNotMatch(await(await rpc('read','tools/list')).text(),/mail_prepare_draft|mail_send_approved/);
+    const readList=await(await rpc('read','tools/list')).text();assert.match(readList,/mail_prepare_draft/);assert.match(readList,/mail:prepare/);assert.doesNotMatch(readList,/mail_send_approved/);
     const listed=await(await rpc('prepare','tools/list')).text();assert.match(listed,/mail_prepare_draft/);assert.match(listed,/mail:prepare/);assert.doesNotMatch(listed,/mail_send_approved/);
-    assert.match(await(await rpc('read','tools/call',{name:'mail_prepare_draft',arguments:input})).text(),/error|isError/i);
+    const blocked=await(await rpc('read','tools/call',{name:'mail_prepare_draft',arguments:input})).text();assert.match(blocked,/mcp\/www_authenticate/);assert.match(blocked,/insufficient_scope/);assert.match(blocked,/mail:read mail:prepare/);assert.match(blocked,/isError/);
     assert.match(await(await rpc('prepare','tools/call',{name:'mail_prepare_draft',arguments:{...input,to:'fixture@example.invalid'}})).text(),/error|isError/i);
     assert.equal(calls,0);
     const result=await(await rpc('prepare','tools/call',{name:'mail_prepare_draft',arguments:input})).text();

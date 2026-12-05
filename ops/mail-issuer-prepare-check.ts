@@ -39,10 +39,12 @@ async function verify(){
     requireCheck(response.status===200,'MCP rejected');return await response.text();
   };
   try{
-    requireCheck(!(await rpc(cfg.readToken,'tools/list')).includes('mail_prepare_draft'),'read token exposed prepare');
+    const readDiscovery=await rpc(cfg.readToken,'tools/list');
+    requireCheck(readDiscovery.includes('mail_prepare_draft')&&!readDiscovery.includes('mail_send_approved'),'read discovery mismatch');
     const list=await rpc(cfg.prepareToken,'tools/list');
     requireCheck(list.includes('mail_prepare_draft')&&!list.includes('mail_send_approved'),'write tool list mismatch');
-    requireCheck(/error|isError/i.test(await rpc(cfg.readToken,'tools/call',{name:'mail_prepare_draft',arguments:input}))&&calls===0,'read token invoked prepare');
+    const deniedRead=await rpc(cfg.readToken,'tools/call',{name:'mail_prepare_draft',arguments:input});
+    requireCheck(deniedRead.includes('mcp/www_authenticate')&&deniedRead.includes('insufficient_scope')&&deniedRead.includes('mail:read mail:prepare')&&calls===0,'read token challenge failed');
     const result=await rpc(cfg.prepareToken,'tools/call',{name:'mail_prepare_draft',arguments:input});
     requireCheck(result.includes('draft_id')&&result.includes('envio_autorizado')&&Number(calls)===1,'prepare fixture failed');
     requireCheck(/error|isError/i.test(await rpc(cfg.prepareToken,'tools/call',{name:'mail_send_approved',arguments:{}})),'send exposed');
@@ -96,11 +98,11 @@ async function verifyGateway(cfg:{readToken:string;prepareToken:string;fixtureDi
       const r=await call(app!.port,path,token,method,params);requireCheck(r.status===200,'gateway MCP rejected');return JSON.parse(r.body);
     };
     const readList=await rpc(cfg.readToken,'tools/list');
-    requireCheck(!JSON.stringify(readList).includes('mail_prepare_draft'),'gateway read exposed prepare');
+    requireCheck(JSON.stringify(readList).includes('mail_prepare_draft')&&!JSON.stringify(readList).includes('mail_send_approved'),'gateway read discovery mismatch');
     const writeList=await rpc(cfg.prepareToken,'tools/list');
     requireCheck(JSON.stringify(writeList).includes('mail_prepare_draft')&&!JSON.stringify(writeList).includes('mail_send_approved'),'gateway write list mismatch');
     const denied=await rpc(cfg.readToken,'tools/call',{name:'mail_prepare_draft',arguments:input});
-    requireCheck(/error|isError/i.test(JSON.stringify(denied)),'gateway read invoked prepare');
+    requireCheck(denied.result?.isError===true&&denied.result?._meta?.['mcp/www_authenticate']?.length===1&&denied.result._meta['mcp/www_authenticate'][0].includes('insufficient_scope')&&denied.result._meta['mcp/www_authenticate'][0].includes('mail:read mail:prepare'),'gateway read challenge missing');
     const bad=await rpc(cfg.prepareToken,'tools/call',{name:'mail_prepare_draft',arguments:{...input,body:'unsafe'}});
     requireCheck(/error|isError/i.test(JSON.stringify(bad)),'raw input accepted');
     const callPrepare=async()=>{
