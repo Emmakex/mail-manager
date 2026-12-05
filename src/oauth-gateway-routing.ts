@@ -1,22 +1,23 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Exact route and form policy for the status-only gateway.
 import {checkAuthorizationEntry} from './oauth-authorization-entry.ts';
+import {supportedMailScopes} from './oauth-scopes.ts';
 const realm='/realms/mail-manager';
 const oidc=realm+'/protocol/openid-connect/';
 export const paths={mcp:'/mcp/mail-manager',metadata:'/.well-known/oauth-protected-resource/mcp/mail-manager',
   asMetadata:'/.well-known/oauth-authorization-server/realms/mail-manager',
   discovery:realm+'/.well-known/openid-configuration',auth:oidc+'auth',token:oidc+'token',
   revoke:oidc+'revoke',introspection:oidc+'token/introspect',login:realm+'/login-actions/authenticate',certs:oidc+'certs'} as const;
-export type GatewayConfig=Readonly<{origin:string;resource:string;issuer:string;clientId:string;callback:string}>;
-export function gatewayConfig(origin:string,callback:string):GatewayConfig{
+export type GatewayConfig=Readonly<{origin:string;resource:string;issuer:string;clientId:string;callback:string;allowPrepare?:boolean}>;
+export function gatewayConfig(origin:string,callback:string,allowPrepare=false):GatewayConfig{
   const u=new URL(origin);
   if(u.protocol!=='https:'||u.origin!==origin||u.port||!/^https:\/\/[a-z0-9]+(?:[.-][a-z0-9]+)+$/.test(origin)||
     !/^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,256}$/.test(callback))throw Error('Invalid gateway configuration');
-  return Object.freeze({origin,resource:origin+paths.mcp,issuer:origin+realm,clientId:'mail-manager-chatgpt',callback});
+  return Object.freeze({origin,resource:origin+paths.mcp,issuer:origin+realm,clientId:'mail-manager-chatgpt',callback,allowPrepare});
 }
 export function authorizationMetadata(c:GatewayConfig){
   return {issuer:c.issuer,authorization_endpoint:c.origin+paths.auth,token_endpoint:c.origin+paths.token,
-    revocation_endpoint:c.origin+paths.revoke,scopes_supported:['mail:read'],response_types_supported:['code'],
+    revocation_endpoint:c.origin+paths.revoke,scopes_supported:supportedMailScopes(c.allowPrepare===true),response_types_supported:['code'],
     grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['client_secret_basic'],
     revocation_endpoint_auth_methods_supported:['client_secret_basic'],code_challenge_methods_supported:['S256']};
 }

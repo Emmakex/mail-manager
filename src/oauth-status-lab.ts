@@ -7,17 +7,21 @@ import * as z from 'zod/v4';
 import type {ResourcePolicy} from './oauth-resource.ts';
 import {registerMailboxReads,type MailboxReads} from './mailbox-read-tools.ts';
 import {registerLedgerReads,type LedgerReads} from './ledger-read-tools.ts';
+import {registerCrmPrepare,type CrmPrepare} from './crm-prepare-tool.ts';
 
-export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:LedgerReads){
-  const handler=createMcpHandler(()=>{
+export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:LedgerReads,prepare?:CrmPrepare){
+  if(prepare&&!policy.metadata().scopes_supported.includes('mail:prepare'))throw Error('Preparation scope disabled');
+  const makeHandler=(write:boolean)=>createMcpHandler(()=>{
     const mcp=new McpServer({name:'mail-manager-connection',version:'0.1.0'});
     mcp.registerTool('mail_get_status',{description:'Verify authenticated connection only. No mailbox or sending access.',inputSchema:z.strictObject({}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},_meta:{securitySchemes:[{type:'oauth2',scopes:['mail:read']}]}},
       async()=>({content:[{type:'text' as const,text:JSON.stringify({service:'mail-manager',mode:'connection-check',mailboxAccess:!!reads,sendingEnabled:false})}]}));
     if(reads)registerMailboxReads(mcp,reads);
     if(ledger)registerLedgerReads(mcp,ledger);
+    if(write&&prepare)registerCrmPrepare(mcp,prepare);
     return mcp;
   });
-  const dispatch=toNodeHandler(handler);
+  const handler=makeHandler(false),writeHandler=prepare?makeHandler(true):undefined;
+  const dispatch=toNodeHandler(handler),writeDispatch=writeHandler?toNodeHandler(writeHandler):undefined;
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192},(req,res)=>{
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
     const deny=(status:number)=>{res.statusCode=status;res.end();};
@@ -37,10 +41,10 @@ export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:
       const length=req.headers['content-length'];
       if(typeof length!=='string'||!/^\d+$/.test(length)||Number(length)>65536)return deny(413);
       if(req.headers['transfer-encoding']!==undefined)return deny(400);
-      await dispatch(req,res);
+      await (auth.canPrepare&&writeDispatch?writeDispatch:dispatch)(req,res);
     })().catch(()=>{if(!res.headersSent)res.statusCode=500;res.end();});
   });
   server.maxConnections=16;server.keepAliveTimeout=5000;
-  server.on('close',()=>{void handler.close();});
+  server.on('close',()=>{void handler.close();if(writeHandler)void writeHandler.close();});
   return server;
 }
