@@ -6,8 +6,15 @@ umask 077
 export LC_ALL=C
 test "$(id -u)" != 0
 test "$#" = 1
-SMOKE="$(realpath "$1")"
-test -f "$SMOKE"
+CHECK_ONLY=0
+NODE_BINARY=/usr/bin/node
+if [ "$1" = "--check-only" ]; then
+  CHECK_ONLY=1
+  NODE_BINARY="$(command -v node)"
+else
+  SMOKE="$(realpath "$1")"
+  test -f "$SMOKE"
+fi
 REPO="$(git rev-parse --show-toplevel)"
 OLD=3945949298e8bd64464366b5f93646a7ef028345
 NEW=22dd5fbaf23f33c09c0af362a40be6be92ceac75
@@ -45,6 +52,23 @@ cleanup(){
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Detached .ts files must not be checked as plain JavaScript.
+# Strip erasable TypeScript with Node's own parser, then check the resulting
+# ESM without importing or executing candidate modules.
+mkdir "$WORK/old" "$WORK/new"
+for f in "${FILES[@]}" "${ADDED[@]}"; do
+  git -C "$REPO" show "$NEW:src/$f" > "$WORK/new/$f"
+  "$NODE_BINARY" --input-type=module -e '
+import {readFileSync} from "node:fs";
+import {stripTypeScriptTypes} from "node:module";
+process.stdout.write(stripTypeScriptTypes(readFileSync(process.argv[1],"utf8"),{mode:"strip"}));
+' "$WORK/new/$f" | "$NODE_BINARY" --input-type=module --check
+done
+echo STAGED_TYPESCRIPT_SYNTAX_OK
+if [ "$CHECK_ONLY" = 1 ]; then
+  echo NO_SERVICE_CHANGE
+  exit 0
+fi
 for service in "$UNIT" mail-crm-prepare.socket mail-crm-status.timer mail-manager-remote.service mail-manager-ledger-wal.service; do
   systemctl is-active --quiet "$service"
 done
@@ -53,7 +77,6 @@ test "$(systemctl show "$UNIT" -p Group --value)" = mail-manager-oauth
 test "$(systemctl show "$UNIT" -p WorkingDirectory --value)" = /opt/mail-manager-oauth/current
 test "$(sudo stat -c '%F:%a:%U:%G' /run/mail-crm-prepare.sock)" = "socket:660:root:mail-manager-oauth"
 sudo test ! -e "$FEATURE" && sudo test ! -L "$FEATURE"
-mkdir "$WORK/old" "$WORK/new"
 for f in "${FILES[@]}"; do
   git -C "$REPO" show "$OLD:src/$f" > "$WORK/old/$f"
   sudo test ! -L "$DEST/$f"
@@ -63,8 +86,6 @@ for f in "${ADDED[@]}"; do sudo test ! -e "$DEST/$f"; sudo test ! -L "$DEST/$f";
 for f in "${FILES[@]}" "${ADDED[@]}"; do
   sudo test ! -e "$DEST/$f.next"
   sudo test ! -L "$DEST/$f.next"
-  git -C "$REPO" show "$NEW:src/$f" > "$WORK/new/$f"
-  /usr/bin/node --check "$WORK/new/$f"
 done
 echo EXACT_EXISTING_GATEWAY_AND_SOCKET_OK
 python3 - "$UNIT" <<'PY'
