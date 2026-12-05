@@ -28,6 +28,9 @@ jobs:
           # Checkout is shallow; fetch the exact already-certified runtime commit.
           git fetch --no-tags --depth=1 origin 22dd5fbaf23f33c09c0af362a40be6be92ceac75
           bash ops/ovh-mail-prepare-gateway-install.sh --check-only
+          bash -n ops/ovh-mail-consent-install.sh
+          git fetch --no-tags --depth=1 origin 249c1e47b7d1b8065a99aeb7a451fe4aae6a9e2e
+          bash ops/ovh-mail-consent-install.sh --check-only
       - run: npm run check
       - run: npm test
       - name: Recovery operator syntax check

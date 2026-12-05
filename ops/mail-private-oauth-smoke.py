@@ -204,6 +204,17 @@ def run(root, origin, reads=False, ledger_id=None, prepare=False, consent_read=F
             schema=descriptor.get("inputSchema",{})
             require(set(schema.get("properties",{}))=={"brand","outreach","snapshot"} and schema.get("additionalProperties") is False,"prepare input contract mismatch")
             print("LIVE_PREPARE_DISCOVERY_ONLY_OK",flush=True)
+        if consent_read:
+            require(not prepare,"read challenge cannot use prepare grant")
+            # Deliberately nonexistent synthetic reference; the read handler must
+            # respond before calling any broker. Never run this with a write grant.
+            denied=result(modern("tools/call",{"name":"mail_prepare_draft","arguments":{
+                "brand":"kairoseth","outreach":"OUT-999999999999","snapshot":"a"*64}}))
+            challenges=denied.get("_meta",{}).get("mcp/www_authenticate",[])
+            require(denied.get("isError") is True and challenges==[
+                'Bearer resource_metadata="'+origin+'/.well-known/oauth-protected-resource/mcp/mail-manager", error="insufficient_scope", error_description="Authorize CRM draft preparation", scope="mail:read mail:prepare"'
+            ],"read-only prepare consent challenge mismatch")
+            print("LIVE_READ_PREPARE_CONSENT_CHALLENGE_OK",flush=True)
         print("LIVE_MODERN_MCP_DISCOVERY_LIST_CALL_OK",flush=True)
         if reads:
             def call(name, arguments):
