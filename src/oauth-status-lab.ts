@@ -5,12 +5,14 @@ import {McpServer,createMcpHandler} from '@modelcontextprotocol/server';
 import {toNodeHandler} from '@modelcontextprotocol/node';
 import * as z from 'zod/v4';
 import type {ResourcePolicy} from './oauth-resource.ts';
+import {registerMailboxReads,type MailboxReads} from './mailbox-read-tools.ts';
 
-export function makeStatusLab(policy:ResourcePolicy){
+export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads){
   const handler=createMcpHandler(()=>{
     const mcp=new McpServer({name:'mail-manager-connection',version:'0.1.0'});
     mcp.registerTool('mail_get_status',{description:'Verify authenticated connection only. No mailbox or sending access.',inputSchema:z.strictObject({}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},_meta:{securitySchemes:[{type:'oauth2',scopes:['mail:read']}]}},
-      async()=>({content:[{type:'text' as const,text:JSON.stringify({service:'mail-manager',mode:'connection-check',mailboxAccess:false,sendingEnabled:false})}]}));
+      async()=>({content:[{type:'text' as const,text:JSON.stringify({service:'mail-manager',mode:'connection-check',mailboxAccess:!!reads,sendingEnabled:false})}]}));
+    if(reads)registerMailboxReads(mcp,reads);
     return mcp;
   });
   const dispatch=toNodeHandler(handler);

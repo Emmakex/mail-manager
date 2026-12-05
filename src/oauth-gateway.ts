@@ -10,6 +10,7 @@ import {pathToFileURL} from 'node:url';
 import {createResourcePolicy} from './oauth-resource.ts';
 import {createIntrospector} from './oauth-introspection.ts';
 import {makeStatusLab} from './oauth-status-lab.ts';
+import {createMailboxReadClient} from './mailbox-read-client.ts';
 import {gatewayConfig,paths,authorizationMetadata,selectGatewayRoute,validGatewayForm,allowedIssuerRedirect} from './oauth-gateway-routing.ts';
 import {makeConnectionTrace} from './oauth-connection-trace.ts';
 
@@ -75,7 +76,8 @@ export async function startMailGateway(dir:string,caPath:string,port=18082){
     });
   });
   const policy=createResourcePolicy(pc,inspect);
-  const inner=makeStatusLab(policy),innerPort=await bind(inner,0);
+  const reads=process.env.MAIL_OAUTH_READS==='1'?createMailboxReadClient():undefined;
+  const inner=makeStatusLab(policy,reads),innerPort=await bind(inner,0);
   const trace=makeConnectionTrace(process.env.MAIL_OAUTH_TRACE==='1');
   let active=0;
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:16384},(req,res)=>{
@@ -128,7 +130,7 @@ export async function startMailGateway(dir:string,caPath:string,port=18082){
         up.on('error',()=>res.destroy());up.on('aborted',()=>res.destroy());up.pipe(res);
       };
       const r=mcp?httpRequest({hostname:'127.0.0.1',port:innerPort,...opts},response):httpsRequest({...tls,...opts},response);
-      r.setTimeout(15000,()=>r.destroy(Error('timeout')));
+      r.setTimeout(mcp&&reads?60000:15000,()=>r.destroy(Error('timeout')));
       r.on('error',()=>{if(!res.headersSent&&!res.destroyed)reply(res,502,'upstream_unavailable');else res.destroy();});
       res.once('close',()=>r.destroy());r.end(data);
     })().catch(()=>{if(!res.headersSent&&!res.destroyed)reply(res,400,'invalid_request');else res.destroy();});
