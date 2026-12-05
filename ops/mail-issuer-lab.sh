@@ -55,12 +55,13 @@ for i in $(seq 1 60); do
 done
 test "$READY" = 1 || { echo 'Disposable database failed readiness'; exit 1; }
 start_issuer() {
+  local database="$1"; shift
   docker run -d --name "$NAME" --network "$NET" -p 127.0.0.1:18445:8443 \
     --env-file "$WORK/keycloak.env" \
     -v "$WORK/existing/mail-manager-realm.json:/opt/keycloak/data/import/existing-fixture-realm.json:ro" \
     -v "$WORK/tls.crt:/lab/tls.crt:ro" -v "$WORK/tls.key:/lab/tls.key:ro" \
     "$@" "$IMAGE" start --import-realm --features=resource-indicators \
-    --db=postgres --db-url-host=postgres --db-url-database=identity --db-username=identity --cache=local \
+    --db=postgres --db-url-host=postgres --db-url-database="$database" --db-username=identity --cache=local \
     --hostname=https://localhost:18445 --https-certificate-file=/lab/tls.crt --https-certificate-key-file=/lab/tls.key >/dev/null
 }
 wait_realm() {
@@ -75,18 +76,33 @@ count_realm() {
   case "$1" in existing-fixture|mail-manager) ;; *) return 1;; esac
   docker exec "$PG" psql -U identity -d identity -Atqc "SELECT count(*) FROM realm WHERE name='$1';"
 }
-start_issuer
+start_issuer identity
 wait_realm existing-fixture
 test "$(count_realm existing-fixture)" = 1
 test "$(count_realm mail-manager)" = 0
 NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-existing
-# Check a disposable database backup can be parsed. This is not a restore rehearsal.
+# Backup and actual restoration rehearsal, strictly on the disposable runner database.
 docker exec "$PG" pg_dump -U identity -d identity -Fc > "$WORK/identity.dump"
 test -s "$WORK/identity.dump"
 docker exec -i "$PG" pg_restore -l < "$WORK/identity.dump" >/dev/null
 echo 'PASS: disposable PostgreSQL backup archive readable'
+docker exec "$PG" createdb -U identity identity_restore
+docker exec -i "$PG" pg_restore -U identity --exit-on-error -d identity_restore < "$WORK/identity.dump"
+test "$(docker exec "$PG" psql -U identity -d identity_restore -Atqc "SELECT count(*) FROM realm WHERE name='existing-fixture';")" = 1
+test "$(docker exec "$PG" psql -U identity -d identity_restore -Atqc "SELECT count(*) FROM realm WHERE name='mail-manager';")" = 0
 docker rm -f "$NAME" >/dev/null
-start_issuer -v "$WORK/fixture/mail-manager-realm.json:/opt/keycloak/data/import/mail-manager-realm.json:ro"
+# Boot a restored database without supplying any realm import files: prove the credentials came from the backup.
+docker run -d --name "$NAME" --network "$NET" -p 127.0.0.1:18445:8443 \
+  --env-file "$WORK/keycloak.env" \
+  -v "$WORK/tls.crt:/lab/tls.crt:ro" -v "$WORK/tls.key:/lab/tls.key:ro" \
+  "$IMAGE" start --features=resource-indicators --db=postgres --db-url-host=postgres \
+  --db-url-database=identity_restore --db-username=identity --cache=local \
+  --hostname=https://localhost:18445 --https-certificate-file=/lab/tls.crt --https-certificate-key-file=/lab/tls.key >/dev/null
+wait_realm existing-fixture
+NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-existing
+echo 'PASS: restored identity backup authenticates original owner and client without realm import'
+docker rm -f "$NAME" >/dev/null
+start_issuer identity -v "$WORK/fixture/mail-manager-realm.json:/opt/keycloak/data/import/mail-manager-realm.json:ro"
 wait_realm mail-manager
 test "$(count_realm existing-fixture)" = 1
 test "$(count_realm mail-manager)" = 1
