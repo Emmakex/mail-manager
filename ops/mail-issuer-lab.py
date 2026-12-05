@@ -90,30 +90,11 @@ def add_prepare_scope_in_lab():
             body=result.read(262145)
             assert len(body)<=262144,"admin response limit"
             return result.status,json.loads(body) if body else None
-    prefix="/admin/realms/mail-manager/"
-    status,clients=admin("GET",prefix+"clients?clientId=mail-manager-chatgpt")
-    assert status==200 and len(clients)==1 and clients[0]["clientId"]=="mail-manager-chatgpt","lab client identity"
-    ident=clients[0]["id"]
-    assert re_uuid(ident),"invalid lab client UUID"
-    status,scopes=admin("GET",prefix+"client-scopes")
-    assert status==200 and not any(s["name"]=="mail:prepare" for s in scopes),"prepare already present"
-    status,_=admin("POST",prefix+"client-scopes",{"name":"mail:prepare","protocol":"openid-connect",
-        "attributes":{"include.in.token.scope":"true","display.on.consent.screen":"true"}})
-    assert status==201,"scope creation rejected"
-    status,scopes=admin("GET",prefix+"client-scopes")
-    found=[s for s in scopes if s["name"]=="mail:prepare"]
-    assert status==200 and len(found)==1 and re_uuid(found[0]["id"]),"scope identity mismatch"
-    path=prefix+"clients/"+ident+"/optional-client-scopes"
-    assert admin("PUT",path+"/"+found[0]["id"])[0]==204,"optional scope association rejected"
-    status,scopes=admin("GET",path)
-    assert status==200 and {s["name"] for s in scopes}=={"mail:read","mail:prepare"},"unexpected optional scope set"
-    status,scopes=admin("GET",prefix+"clients/"+ident+"/default-client-scopes")
-    assert status==200 and not scopes,"prepare must not be a default scope"
+    from mail_prepare_scope import plan_prepare_scope,apply_prepare_scope
+    policy=json.loads((FIXTURE/"resource-policy.json").read_text())
+    ident=plan_prepare_scope(admin,CALLBACK,policy)
+    apply_prepare_scope(admin,CALLBACK,policy,ident)
     print("PASS: optional prepare scope added to existing disposable realm",flush=True)
-
-def re_uuid(value):
-    import re
-    return isinstance(value,str) and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",value) is not None
 
 def verify(gateway=False, existing=False, edge=False, migration=False):
     fixture=ROOT/"existing" if existing else FIXTURE
