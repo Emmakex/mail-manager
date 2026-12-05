@@ -122,6 +122,7 @@ for i in $(seq 1 30); do
 done
 test "$READY" = 1 || { echo 'Mail gateway failed readiness'; exit 1; }
 NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py gateway
+python3 ops/mail-private-oauth-smoke.py --ci-fixture
 
 # Real Caddy container + actual systemd socket activation/proxy binary; runner-only TLS.
 # Mount only edge fixtures, never the identity database archive or realm credentials.
