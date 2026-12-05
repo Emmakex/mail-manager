@@ -82,8 +82,10 @@ class ReviewPlanStore{
 // Existing local synchronous API is retained for isolated tests and tools.
 export class OwnerReviewPlans{
   private readonly store:ReviewPlanStore;
-  constructor(plans:DatabaseSync,private readonly ledger:DatabaseSync){
+  private readonly ledger:DatabaseSync;
+  constructor(plans:DatabaseSync,ledger:DatabaseSync){
     if(plans===ledger)throw Error('Separate review store required');
+    this.ledger=ledger;
     this.store=new ReviewPlanStore(plans);
   }
   begin(draftId:string,session:string,now=Date.now()){
@@ -108,7 +110,11 @@ export type OwnerReviewApi={
 // through the separate local reader. Revalidate session/plan after each await.
 export class RemoteOwnerReviewPlans implements OwnerReviewApi{
   private readonly store:ReviewPlanStore;
-  constructor(plans:DatabaseSync,private readonly read:OwnerDraftReader,private readonly active:(s:string)=>boolean,private readonly clock=Date.now){
+  private readonly read:OwnerDraftReader;
+  private readonly active:(s:string)=>boolean;
+  private readonly clock:()=>number;
+  constructor(plans:DatabaseSync,read:OwnerDraftReader,active:(s:string)=>boolean,clock=Date.now){
+    this.read=read;this.active=active;this.clock=clock;
     this.store=new ReviewPlanStore(plans);
   }
   private requireSession(session:string){

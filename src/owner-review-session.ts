@@ -44,14 +44,18 @@ export class OwnerSessions{
   #busy=false;
   readonly #verify:(password:string)=>Promise<boolean>;
   readonly #now:()=>number;
-  constructor(verify:(password:string)=>Promise<boolean>,now=Date.now){
-    this.#verify=verify;this.#now=now;
+  readonly #budget?:(now:number)=>boolean;
+  constructor(verify:(password:string)=>Promise<boolean>,now=Date.now,budget?:(now:number)=>boolean){
+    this.#verify=verify;this.#now=now;this.#budget=budget;
   }
   async login(password:unknown):Promise<string|null>{
     const now=this.#now();
     this.#attempts=this.#attempts.filter(t=>t>now-LOGIN_WINDOW);
     // Global budget for one owner, not attacker-controlled IP headers.
     if(this.#busy||this.#attempts.length>=5)return null;
+    // Persistent production budget is charged before verification, even on
+    // malformed attempts. Failure to access its DB is a fail-closed error.
+    if(this.#budget&&!this.#budget(now))return null;
     this.#attempts.push(now);
     if(!valid(password))return null;
     this.#busy=true;
