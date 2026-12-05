@@ -32,7 +32,7 @@ export class OwnerReviewPlans{
     if(plans===ledger)throw Error('Separate review store required');
     this.plans=plans;this.ledger=ledger;
     // The operator must provision the review store separately from the ledger.
-    plans.exec("PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS owner_review_plans(id TEXT PRIMARY KEY,draft_id TEXT NOT NULL,digest TEXT NOT NULL,session_hash TEXT NOT NULL,expires_at INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('pending','consumed','rejected','expired'))); CREATE UNIQUE INDEX IF NOT EXISTS owner_review_single_active ON owner_review_plans(draft_id) WHERE state IN ('pending','consumed');");
+    plans.exec("PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS owner_review_plans(id TEXT PRIMARY KEY,draft_id TEXT NOT NULL,digest TEXT NOT NULL,session_hash TEXT NOT NULL,expires_at INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('pending','consumed','rejected','expired'))); CREATE UNIQUE INDEX IF NOT EXISTS owner_review_single_active ON owner_review_plans(draft_id) WHERE state IN ('pending','consumed'); CREATE TABLE IF NOT EXISTS owner_review_approvals(plan_id TEXT PRIMARY KEY,draft_id TEXT NOT NULL,digest TEXT NOT NULL,decided_at INTEGER NOT NULL,expires_at INTEGER NOT NULL);");
   }
   begin(draftId:string,ownerSession:string,now=Date.now()){
     const owner=sessionHash(ownerSession),draft=readReviewableDraft(this.ledger,draftId);
@@ -72,8 +72,13 @@ export class OwnerReviewPlans{
     const state=manifest?'consumed':'rejected';
     // Single consumption even across concurrent review workers. On uncertain
     // downstream publication, leave consumed; never regenerate automatically.
-    const changed=this.plans.prepare("UPDATE owner_review_plans SET state=? WHERE id=? AND draft_id=? AND digest=? AND session_hash=? AND state='pending' AND expires_at>?").run(state,row.id,draft.id,draft.digest,sessionHash(ownerSession),now);
-    if(changed.changes!==1)throw invalid();
+    this.plans.exec('BEGIN IMMEDIATE');
+    try{
+      const changed=this.plans.prepare("UPDATE owner_review_plans SET state=? WHERE id=? AND draft_id=? AND digest=? AND session_hash=? AND state='pending' AND expires_at>?").run(state,row.id,draft.id,draft.digest,sessionHash(ownerSession),now);
+      if(changed.changes!==1)throw invalid();
+      if(manifest)this.plans.prepare("INSERT INTO owner_review_approvals VALUES(?,?,?,?,?)").run(row.id,draft.id,draft.digest,now,manifest.expiresAt);
+      this.plans.exec('COMMIT');
+    }catch(error){this.plans.exec('ROLLBACK');throw error;}
     return manifest?{state:'consumed',manifest}:{state:'rejected'};
   }
 }
