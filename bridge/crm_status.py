@@ -416,7 +416,7 @@ def check_drive_attachment(raw, folder, fetch):
     return {"estado":"verified", "sha256":ref.sha256, "size":ref.size,
             "envio_autorizado":False, "approval_required":True}
 
-def main():
+def run_timer():
     from google.oauth2 import service_account
     from google.auth.transport.requests import AuthorizedSession
     credential = Path(os.environ["CREDENTIALS_DIRECTORY"]) / "google.json"
@@ -461,6 +461,11 @@ def main():
               lambda args: call_readonly(token, "mail_check_contact", args),
               (lambda args: call_local_send(local_token, args, enabled=True)) if allow_reviewed else None,
               (lambda raw: check_drive_attachment(raw, folder, lambda ref: fetch_with_google(info, folder, ref))) if allow_drive else None))
+
+def main():
+    from crm_execution_lock import execution_lock
+    with execution_lock():
+        run_timer()
 
 if __name__ == "__main__":
     try:
