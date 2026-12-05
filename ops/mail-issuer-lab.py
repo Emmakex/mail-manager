@@ -89,10 +89,11 @@ def verify(gateway=False, existing=False, edge=False):
         transport=EdgeTLS(context=edge_context) if edge else LocalGateway() if gateway else LocalTLS(context=context)
         return urllib.request.build_opener(urllib.request.ProxyHandler({}),transport,
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),NoRedirect())
-    def send(op,url,fields=None,credentials=None):
+    def send(op,url,fields=None,credentials=None,browser_origin=None):
         parsed=urllib.parse.urlsplit(url)
         assert parsed.scheme=="https" and parsed.netloc==urllib.parse.urlsplit(origin).netloc and parsed.path.startswith("/realms/"+realm_name+"/"),"unexpected upstream URL"
         headers={"Host":"mail.example.invalid" if gateway else "localhost:18445"}
+        if browser_origin is not None: headers["Origin"]=browser_origin
         if credentials:
             encoded=":".join(urllib.parse.quote_plus(v,safe="") for v in credentials)
             headers["Authorization"]="Basic "+base64.b64encode(encoded.encode("ascii")).decode()
@@ -140,10 +141,17 @@ def verify(gateway=False, existing=False, edge=False):
         state=secrets.token_hex(24)
         params=dict(client_id=rp["clientId"],response_type="code",redirect_uri=callback,scope=scope,
                     state=state,response_mode="query",code_challenge=challenge,code_challenge_method="S256",resource=resource,ui_locales="es-ES")
-        status,_,body=send(browser,meta["authorization_endpoint"]+"?"+urllib.parse.urlencode(params))
+        status,login_headers,body=send(browser,meta["authorization_endpoint"]+"?"+urllib.parse.urlencode(params))
         assert status==200,"login form unavailable"
         form=Form();form.feed(body)
         assert form.action,"login form missing"
+        if gateway:
+            assert login_headers.get_all("Referrer-Policy")==["same-origin"],"browser login referrer policy mismatch"
+            action=urllib.parse.urljoin(issuer+"/",form.action)
+            for bad_origin in ("null","https://foreign.example.invalid"):
+                denied,_,denied_body=send(browser,action,{"username":"fixture-denied","password":""},browser_origin=bad_origin)
+                assert denied==403 and json.loads(denied_body)=={"error":"forbidden"},"foreign or opaque origin accepted"
+            print("PASS: browser referrer policy and strict origin rejection",flush=True)
         if edge:
             assert 0<len(form.assets)<=32,"unexpected login asset inventory"
             css=0
@@ -162,7 +170,7 @@ def verify(gateway=False, existing=False, edge=False):
             assert css>0,"no stylesheets verified"
             print("PASS: login page linked assets over verified Caddy TLS",flush=True)
         status,headers,_=send(browser,urllib.parse.urljoin(issuer+"/",form.action),
-                             dict(username=owner["username"],password=owner["password"],credentialId=""))
+                             dict(username=owner["username"],password=owner["password"],credentialId=""),browser_origin=origin if gateway else None)
         assert status in (301,302,303,307,308),"login did not redirect"
         loc=urllib.parse.urlsplit(headers["Location"])
         cb=urllib.parse.urlsplit(callback)

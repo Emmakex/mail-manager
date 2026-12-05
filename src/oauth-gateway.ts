@@ -108,6 +108,9 @@ export async function startMailGateway(dir:string,caPath:string,port=18082){
       const response=(up:IncomingMessage)=>{
         if(up.headers.location&&!allowedIssuerRedirect(up.headers.location,c)){up.resume();reply(res,502,'unexpected_redirect');return;}
         const h=copy(up.headers,['content-type','content-length','content-encoding','location','www-authenticate','allow','content-security-policy','x-frame-options','x-content-type-options','referrer-policy','mcp-session-id','mcp-protocol-version','expires','etag','last-modified','cache-control',...(!mcp&&(route.kind==='auth'||route.kind==='login')?['set-cookie']:[])]);
+        // Keycloak no-referrer makes browser form POSTs use Origin: null.
+        // Preserve the strict origin guard and suppress referrers to external sites.
+        if((route.kind==='auth'||route.kind==='login')&&/^text\/html(?:\s*;|$)/i.test(String(h['content-type']??'')))h['referrer-policy']='same-origin';
         if(route.kind!=='asset')h['cache-control']='no-store';
         if(!h['x-content-type-options'])h['x-content-type-options']='nosniff';
         res.writeHead(up.statusCode??502,h);let size=0;

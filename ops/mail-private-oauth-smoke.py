@@ -73,13 +73,14 @@ def run(root, origin):
         return urllib.request.build_opener(urllib.request.ProxyHandler({}), LocalOnly(),
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect())
 
-    def send(op, url, fields=None, auth=None):
+    def send(op, url, fields=None, auth=None, browser_origin=None):
         u = urllib.parse.urlsplit(url)
         require(u.scheme == "https" and u.netloc == host and not u.fragment
                 and u.path in (realm + "/.well-known/openid-configuration", realm + "/protocol/openid-connect/auth",
                     realm + "/login-actions/authenticate", realm + "/protocol/openid-connect/token",
                     realm + "/protocol/openid-connect/revoke"), "unexpected OAuth route")
         h = {"Host":host}
+        if browser_origin is not None: h["Origin"]=browser_origin
         if auth: h["Authorization"] = auth
         req = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode() if fields is not None else None, headers=h)
         try:
@@ -133,12 +134,18 @@ def run(root, origin):
     query=urllib.parse.urlencode(dict(client_id=rp["clientId"],response_type="code",redirect_uri=callback,
         scope="mail:read",state=state,response_mode="query",code_challenge=challenge,code_challenge_method="S256",
         resource=resource,ui_locales="es-ES"))
-    status,_,body=send(browser,endpoint+"auth?"+query)
+    status,login_headers,body=send(browser,endpoint+"auth?"+query)
     require(status==200,"login page unavailable")
     form=Form();form.feed(body)
     require(bool(form.action),"login form unavailable")
+    require(login_headers.get_all("Referrer-Policy")==["same-origin"],"browser login referrer policy mismatch")
+    for bad_origin in ("null","https://foreign.example.invalid"):
+        denied,_,denied_body=send(browser,urllib.parse.urljoin(issuer+"/",form.action),
+            {"username":"fixture-denied","password":""},browser_origin=bad_origin)
+        require(denied==403 and json.loads(denied_body)=={"error":"forbidden"},"foreign or opaque origin accepted")
+    print("LIVE_BROWSER_ORIGIN_POLICY_OK",flush=True)
     status,h,_=send(browser,urllib.parse.urljoin(issuer+"/",form.action),
-                   dict(username=owner["username"],password=owner["password"],credentialId=""))
+                   dict(username=owner["username"],password=owner["password"],credentialId=""),browser_origin=origin)
     require(status in (301,302,303,307,308),"owner authentication failed")
     loc=urllib.parse.urlsplit(h["Location"]); cb=urllib.parse.urlsplit(callback)
     require((loc.scheme,loc.netloc,loc.path)==(cb.scheme,cb.netloc,cb.path) and not loc.fragment,"callback mismatch")
