@@ -39,6 +39,8 @@ jobs:
         run: python3 -m py_compile ops/ovh-mail-prepare-scope.py ops/mail_prepare_scope.py ops/ovh-mail-admin-cleanup.py
       - name: Temporary admin identity binding tests
         run: PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_mail_admin_identity.py'
+      - name: Owner approval socket peer and framing tests
+        run: python3 -m unittest discover -s ops -p 'test_owner_approval_broker.py'
       - name: CRM bridge offline unit tests
         run: python3 -m unittest discover -s bridge -p 'test_*.py'
       - name: Production dependency audit

@@ -1,0 +1,49 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+import importlib.util
+import os
+import socket
+import struct
+import threading
+import unittest
+import json
+from pathlib import Path
+spec=importlib.util.spec_from_file_location("owner_broker",Path(__file__).with_name("owner-approval-broker.py"))
+broker=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(broker)
+class BrokerTests(unittest.TestCase):
+    def run_frame(self,frame,uid):
+        calls=[]
+        a,b=socket.socketpair()
+        def publish(raw):
+            calls.append(raw)
+            return {"approved":True,"sent":False}
+        def serve():
+            with b:broker.handle(b,uid,publish)
+        t=threading.Thread(target=serve);t.start()
+        with a:
+            a.settimeout(5)
+            a.sendall(frame);a.shutdown(socket.SHUT_WR)
+            output=b""
+            while True:
+                data=a.recv(4096)
+                if not data:break
+                output+=data
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(struct.unpack("!I",output[:4])[0],len(output)-4)
+        return json.loads(output[4:]),calls
+    @unittest.skipIf(os.getuid()==0,"root peer is deliberately rejected")
+    def test_exact_peer_and_frame(self):
+        data=b'{"fixture":true}'
+        result,calls=self.run_frame(struct.pack("!I",len(data))+data,os.getuid())
+        self.assertTrue(result["ok"]);self.assertEqual(calls,[data])
+    def test_wrong_peer_denied(self):
+        result,calls=self.run_frame(struct.pack("!I",2)+b"{}",os.getuid()+1)
+        self.assertFalse(result["ok"]);self.assertEqual(calls,[])
+    @unittest.skipIf(os.getuid()==0,"root peer is deliberately rejected")
+    def test_invalid_frames_denied(self):
+        for frame in (struct.pack("!I",4097),struct.pack("!I",3)+b"{}",struct.pack("!I",2)+b"{}x"):
+            with self.subTest(frame=frame):
+                result,calls=self.run_frame(frame,os.getuid())
+                self.assertFalse(result["ok"]);self.assertEqual(calls,[])
+if __name__=="__main__":unittest.main()
