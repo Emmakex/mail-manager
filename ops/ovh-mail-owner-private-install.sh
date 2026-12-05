@@ -37,6 +37,7 @@ cleanup(){
   exit "$rc"
 }
 trap cleanup EXIT
+trap 'printf "OWNER_INSTALL_STOPPED_AT_LINE=%s\\n" "$LINENO" >&2' ERR
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir "$WORK/release"
@@ -57,11 +58,20 @@ if [ "$MODE" = --check-only ]; then echo NO_SERVICE_CHANGE; exit 0; fi
 sudo -v
 for s in mail-manager-oauth-gateway.service mail-manager-remote.service mail-manager-ledger-wal.service mail-crm-status.timer mail-crm-prepare.socket; do systemctl is-active --quiet "$s"; done
 for p in "$DEST" "$CONF" "$STATE" /run/mail-owner-draft.sock /run/mail-owner-approval.sock; do sudo test ! -e "$p"; sudo test ! -L "$p"; done
-for u in "$UNIT" "$SOCKET" "$READER" mail-owner-approval.socket mail-owner-approval@.service; do
+# Templates cannot be queried with systemctl show without an instance.
+# Inspect the unit-file inventory and every loaded instance instead.
+for u in "$UNIT" "$SOCKET" "$READER" mail-owner-approval.socket; do
   test "$(systemctl show "$u" -p LoadState --value)" = not-found
+done
+APPROVAL_FILES="$(systemctl list-unit-files --no-legend --no-pager | awk '$1 ~ /^mail-owner-approval@.*\\.service$/ {print $1}')"
+APPROVAL_LOADED="$(systemctl list-units --all --plain --no-legend --no-pager | awk '$1 ~ /^mail-owner-approval@.*\\.service$/ {print $1}')"
+test -z "$APPROVAL_FILES"
+test -z "$APPROVAL_LOADED"
+for u in "$UNIT" "$SOCKET" "$READER" mail-owner-approval.socket mail-owner-approval@.service; do
   sudo test ! -e "$SYSTEM/$u"; sudo test ! -L "$SYSTEM/$u"
   sudo test ! -e "$SYSTEM/$u.d"; sudo test ! -L "$SYSTEM/$u.d"
 done
+echo OWNER_UNIT_PREFLIGHT_OK
 ! getent passwd mail-manager-owner >/dev/null
 ! getent group mail-manager-owner >/dev/null
 test -z "$(sudo ss -H -ltn 'sport = :18084')"
