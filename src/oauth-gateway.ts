@@ -84,7 +84,7 @@ export async function startMailGateway(dir:string,caPath:string,port=18082){
     const observation=trace(req,res);
     void (async()=>{
       if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==new URL(c.origin).host){reply(res,403,'forbidden');return;}
-      if(['authorization','host','origin','content-type','content-length','cookie'].some(k=>(req.headersDistinct[k]?.length??0)>1)){reply(res,400,'invalid_request');return;}
+      if(['authorization','host','origin','content-type','content-length','cookie','mcp-protocol-version','mcp-method','mcp-name'].some(k=>(req.headersDistinct[k]?.length??0)>1)){reply(res,400,'invalid_request');return;}
       observation.stage='route';
       const route=selectGatewayRoute(req.method??'',req.url??'',c);
       if(!route){reply(res,404,'not_found');return;}
@@ -107,7 +107,7 @@ export async function startMailGateway(dir:string,caPath:string,port=18082){
       }
       const mcp=route.target==='mcp';
       observation.stage=mcp?'mcp-upstream':'issuer-upstream';
-      const allowed=mcp?['accept','authorization','content-type','origin','mcp-protocol-version','mcp-session-id','last-event-id']:
+      const allowed=mcp?['accept','authorization','content-type','origin','mcp-protocol-version','mcp-method','mcp-name','mcp-session-id','last-event-id']:
         ['accept','accept-language','content-type','user-agent',...(route.kind==='auth'||route.kind==='login'?['cookie','origin','referer']:[]),
           ...(route.kind==='token'||route.kind==='revoke'?['authorization']:[])];
       const headers=copy(req.headers,allowed);

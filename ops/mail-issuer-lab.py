@@ -104,10 +104,11 @@ def verify(gateway=False, existing=False, edge=False):
         except urllib.error.HTTPError as res:
             with res:
                 return res.code,res.headers,res.read(262144).decode()
-    def rpc_path(path,method="GET",message=None,token=None):
+    def rpc_path(path,method="GET",message=None,token=None,modern_headers=None):
         c=EdgeConnection("mail.example.invalid",18447,timeout=15,context=edge_context) if edge else http.client.HTTPConnection("127.0.0.1",18082,timeout=15)
         headers={"Host":"mail.example.invalid","Content-Type":"application/json","Accept":"application/json, text/event-stream"}
         if token: headers["Authorization"]="Bearer "+token
+        if modern_headers: headers.update(modern_headers)
         try:
             c.request(method,path,body=json.dumps(message) if message is not None else None,headers=headers)
             r=c.getresponse()
@@ -210,6 +211,31 @@ def verify(gateway=False, existing=False, edge=False):
             assert status==200 and "connection-check" in body,"gateway status failed"
             status,body,_=rpc("tools/call",dict(name="mail_send_approved",arguments={}),4)
             assert "error" in body.lower(),"gateway SMTP tool accepted"
+            def modern(method,params=None,headers=None):
+                version="2026-07-28"
+                args=dict(params or {})
+                args["_meta"]={"io.modelcontextprotocol/protocolVersion":version,
+                    "io.modelcontextprotocol/clientCapabilities":{},
+                    "io.modelcontextprotocol/clientInfo":{"name":"modern-gateway-fixture","version":"1"}}
+                mirrored={"MCP-Protocol-Version":version,"Mcp-Method":method}
+                if method=="tools/call": mirrored["Mcp-Name"]=args["name"]
+                if headers: mirrored.update(headers)
+                return rpc_path(path,"POST",dict(jsonrpc="2.0",id=10,method=method,params=args),token,mirrored)
+            def modern_result(response):
+                status,body,_=response
+                assert status==200,"modern MCP request failed"
+                result=json.loads(body)["result"]
+                assert result["resultType"]=="complete","unexpected modern result"
+                return result
+            discovered=modern_result(modern("server/discover"))
+            assert "2026-07-28" in discovered["supportedVersions"] and "tools" in discovered["capabilities"],"modern discovery mismatch"
+            listed=modern_result(modern("tools/list"))
+            assert [t["name"] for t in listed["tools"]]==["mail_get_status"],"modern tool list mismatch"
+            called=modern_result(modern("tools/call",{"name":"mail_get_status","arguments":{}}))
+            assert "connection-check" in called["content"][0]["text"],"modern call mismatch"
+            assert modern("server/discover",headers={"Mcp-Method":"tools/list"})[0]==400,"mismatched method accepted"
+            assert modern("tools/call",{"name":"mail_get_status","arguments":{}},{"Mcp-Name":"mail_send_approved"})[0]==400,"mismatched tool name accepted"
+            print("PASS: MCP 2026-07-28 discovery, list, call and mirrored header rejection",flush=True)
             print("PASS: real token through gateway; status only, anonymous and SMTP denied",flush=True)
             return
         # The trusted TLS endpoint stays local. The expected issuer and audience stay public-shaped.

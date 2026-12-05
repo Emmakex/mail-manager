@@ -92,10 +92,11 @@ def run(root, origin):
             require(len(data)<=262144,"OAuth response limit")
             return res.status,res.headers,data.decode("utf-8")
 
-    def rpc(method, params, token=None):
+    def rpc(method, params, token=None, modern_headers=None):
         connection=http.client.HTTPConnection("127.0.0.1",18082,timeout=15)
         headers={"Host":host,"Content-Type":"application/json","Accept":"application/json, text/event-stream"}
         if token: headers["Authorization"]="Bearer "+token
+        if modern_headers: headers.update(modern_headers)
         try:
             connection.request("POST","/mcp/mail-manager",json.dumps(
                 dict(jsonrpc="2.0",id=1,method=method,params=params)),headers)
@@ -166,6 +167,29 @@ def run(root, origin):
         payload=json.loads(result["result"]["content"][0]["text"])
         require(payload==dict(service="mail-manager",mode="connection-check",mailboxAccess=False,sendingEnabled=False),
                 "unexpected status payload")
+        def modern(method,params=None,overrides=None):
+            args=dict(params or {})
+            version="2026-07-28"
+            args["_meta"]={"io.modelcontextprotocol/protocolVersion":version,
+                          "io.modelcontextprotocol/clientCapabilities":{},
+                          "io.modelcontextprotocol/clientInfo":{"name":"mail-private-modern-smoke","version":"1"}}
+            headers={"MCP-Protocol-Version":version,"Mcp-Method":method}
+            if method=="tools/call": headers["Mcp-Name"]=args["name"]
+            if overrides: headers.update(overrides)
+            return rpc(method,args,token,headers)
+        def result(response):
+            value=parse_rpc(response)["result"]
+            require(value["resultType"]=="complete","unexpected modern result")
+            return value
+        discovered=result(modern("server/discover"))
+        require("2026-07-28" in discovered["supportedVersions"] and "tools" in discovered["capabilities"],"modern discovery mismatch")
+        listed=result(modern("tools/list"))
+        require([t["name"] for t in listed["tools"]]==["mail_get_status"],"modern tool list mismatch")
+        called=result(modern("tools/call",{"name":"mail_get_status","arguments":{}}))
+        require(json.loads(called["content"][0]["text"])==payload,"modern tool result mismatch")
+        require(modern("server/discover",overrides={"Mcp-Method":"tools/list"})[0]==400,"method mismatch accepted")
+        require(modern("tools/call",{"name":"mail_get_status","arguments":{}},{"Mcp-Name":"mail_send_approved"})[0]==400,"name mismatch accepted")
+        print("LIVE_MODERN_MCP_DISCOVERY_LIST_CALL_OK",flush=True)
     def revoke(token):
         return send(session(),endpoint+"revoke",dict(token=token,token_type_hint="refresh_token"),basic)
     try:
