@@ -64,10 +64,15 @@ def backup():
     print("IDENTITY_BACKUP_ARCHIVE_OK",flush=True)
     print("PRIVATE_BACKUP_DIRECTORY="+str(root),flush=True)
 
+STAGE="START"
+
 def main():
-    require(len(sys.argv)==2 and sys.argv[1] in ("check","apply"),"use check or apply")
+    global STAGE
+    require(len(sys.argv)==4 and sys.argv[1] in ("check","apply") and sys.argv[2]=="--ca-file","use check or apply --ca-file PATH")
     os.umask(0o077)
+    STAGE="PREFLIGHT"
     preflight()
+    STAGE="PRIVATE_IDENTITY_FILES"
     root=pathlib.Path.home()/".mail-manager-oauth-candidate"
     st=root.lstat()
     require(stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid() and not st.st_mode & 0o077 and root.resolve()==root,"unsafe candidate directory")
@@ -79,7 +84,18 @@ def main():
         and plan.get("clientId")==policy.get("clientId")=="mail-manager-chatgpt","unexpected private identity binding")
     callback=plan.get("redirectUri")
     require(isinstance(callback,str) and re.fullmatch(r"https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]{1,256}",callback),"invalid callback")
-    context=ssl.create_default_context(cafile="/etc/mail-manager-oauth/issuer-ca.crt")
+    print("PRIVATE_IDENTITY_FILES_OK",flush=True)
+    STAGE="TRUSTED_ISSUER_CA"
+    ca=pathlib.Path(sys.argv[3])
+    fd=os.open(ca,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as f:
+        st=os.fstat(f.fileno())
+        require(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and not st.st_mode & 0o077 and 0<st.st_size<=65536,"unsafe CA copy")
+        pem=f.read(65537).decode("ascii")
+    require("PRIVATE KEY" not in pem,"CA must contain certificates only")
+    context=ssl.create_default_context(cadata=pem)
+    print("TRUSTED_ISSUER_CA_OK",flush=True)
+    STAGE="ADMIN_AUTHENTICATION"
     op=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=context),NoRedirect())
     user=input("Existing Keycloak administrator username: ").strip()
     password=getpass.getpass("Existing Keycloak administrator password (local only): ")
@@ -101,15 +117,18 @@ def main():
             body=result.read(262145)
             require(len(body)<=262144,"admin response limit")
             return result.status,json.loads(body) if body else None
+    STAGE="SCOPE_PLAN"
     ident=plan_prepare_scope(admin,callback,policy)
     print("MAIL_PREPARE_SCOPE_PLAN_OK",flush=True)
     if sys.argv[1]=="check":
         print("NO_REALM_CHANGE")
         return
     require(input("Type ADD MAIL PREPARE to authorize only the optional scope: ")=="ADD MAIL PREPARE","migration cancelled")
+    STAGE="IDENTITY_BACKUP"
     backup()
     # Obtain a fresh short-lived admin token if backup took too long by failing closed;
     # no retries or blind restoration of the shared identity database.
+    STAGE="SCOPE_MUTATION"
     print("MAIL_PREPARE_SCOPE_MUTATION_START",flush=True)
     apply_prepare_scope(admin,callback,policy,ident)
     print("MAIL_PREPARE_OPTIONAL_SCOPE_OK",flush=True)
@@ -121,6 +140,9 @@ if __name__=="__main__":
     try: main()
     except Exception as exc:
         # Never output provider response, raw exception message, token or password.
-        print("MAIL_PREPARE_SCOPE_STOPPED",type(exc).__name__,file=sys.stderr)
-        print("If mutation started, inspect scope association before retry; do not restore shared DB automatically.",file=sys.stderr)
+        print("MAIL_PREPARE_SCOPE_STOPPED",STAGE,type(exc).__name__,file=sys.stderr)
+        if STAGE=="SCOPE_MUTATION":
+            print("Inspect scope association before retry; do not restore shared DB automatically.",file=sys.stderr)
+        else:
+            print("NO_SCOPE_MUTATION_ATTEMPTED",file=sys.stderr)
         sys.exit(1)
