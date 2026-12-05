@@ -70,7 +70,52 @@ class Form(HTMLParser):
         if tag=="script" and d.get("src"):
             self.assets.append(d["src"])
 
-def verify(gateway=False, existing=False, edge=False):
+def add_prepare_scope_in_lab():
+    # Disposable runner only: no production endpoint, credentials or admin routes.
+    context=ssl.create_default_context(cafile=str(ROOT/"tls.crt"))
+    op=urllib.request.build_opener(urllib.request.ProxyHandler({}),LocalTLS(context=context),NoRedirect())
+    base="https://localhost:18445"
+    env=dict(line.split("=",1) for line in (ROOT/"keycloak.env").read_text().splitlines())
+    form=dict(grant_type="password",client_id="admin-cli",username=env["KC_BOOTSTRAP_ADMIN_USERNAME"],
+              password=env["KC_BOOTSTRAP_ADMIN_PASSWORD"])
+    req=urllib.request.Request(base+"/realms/master/protocol/openid-connect/token",data=urllib.parse.urlencode(form).encode())
+    with op.open(req,timeout=15) as result:
+        token=json.loads(result.read(65536))["access_token"]
+    def admin(method,path,data=None):
+        assert path.startswith("/admin/realms/mail-manager/"),"invalid lab admin route"
+        req=urllib.request.Request(base+path,method=method,
+            headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},
+            data=json.dumps(data).encode() if data is not None else None)
+        with op.open(req,timeout=15) as result:
+            body=result.read(262145)
+            assert len(body)<=262144,"admin response limit"
+            return result.status,json.loads(body) if body else None
+    prefix="/admin/realms/mail-manager/"
+    status,clients=admin("GET",prefix+"clients?clientId=mail-manager-chatgpt")
+    assert status==200 and len(clients)==1 and clients[0]["clientId"]=="mail-manager-chatgpt","lab client identity"
+    ident=clients[0]["id"]
+    assert re_uuid(ident),"invalid lab client UUID"
+    status,scopes=admin("GET",prefix+"client-scopes")
+    assert status==200 and not any(s["name"]=="mail:prepare" for s in scopes),"prepare already present"
+    status,_=admin("POST",prefix+"client-scopes",{"name":"mail:prepare","protocol":"openid-connect",
+        "attributes":{"include.in.token.scope":"true","display.on.consent.screen":"true"}})
+    assert status==201,"scope creation rejected"
+    status,scopes=admin("GET",prefix+"client-scopes")
+    found=[s for s in scopes if s["name"]=="mail:prepare"]
+    assert status==200 and len(found)==1 and re_uuid(found[0]["id"]),"scope identity mismatch"
+    path=prefix+"clients/"+ident+"/optional-client-scopes"
+    assert admin("PUT",path+"/"+found[0]["id"])[0]==204,"optional scope association rejected"
+    status,scopes=admin("GET",path)
+    assert status==200 and {s["name"] for s in scopes}=={"mail:read","mail:prepare"},"unexpected optional scope set"
+    status,scopes=admin("GET",prefix+"clients/"+ident+"/default-client-scopes")
+    assert status==200 and not scopes,"prepare must not be a default scope"
+    print("PASS: optional prepare scope added to existing disposable realm",flush=True)
+
+def re_uuid(value):
+    import re
+    return isinstance(value,str) and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",value) is not None
+
+def verify(gateway=False, existing=False, edge=False, migration=False):
     fixture=ROOT/"existing" if existing else FIXTURE
     origin="https://existing.example.invalid" if existing else ORIGIN
     callback="https://chatgpt.com/connector/oauth/existing-ci-fixture" if existing else CALLBACK
@@ -242,6 +287,45 @@ def verify(gateway=False, existing=False, edge=False):
         fixture=dict(policy=policy,introspection=dict(rs,endpoint="https://localhost:18445/realms/mail-manager/protocol/openid-connect/token/introspect"),token=token)
         result=subprocess.run(["node","ops/mail-issuer-policy-check.ts"],input=json.dumps(fixture),text=True,timeout=30)
         assert result.returncode==0,"real MCP resource policy or status test failed"
+    if migration:
+        assert not gateway and not existing and not edge,"migration must use private lab issuer"
+        add_prepare_scope_in_lab()
+        def refresh_scoped(token,requested=None):
+            fields=dict(grant_type="refresh_token",client_id=rp["clientId"],refresh_token=token,resource=resource)
+            if requested is not None: fields["scope"]=requested
+            status,_,body=send(session(),meta["token_endpoint"],fields,credentials)
+            assert status==200,"scope refresh failed"
+            return json.loads(body)
+        def verify_claim(token,expected):
+            status,_,body=send(session(),meta["introspection_endpoint"],{"token":token},
+                              (rs["clientId"],rs["clientSecret"]))
+            assert status==200,"scope introspection failed"
+            claims=json.loads(body)
+            assert claims.get("active") is True and claims.get("iss")==issuer and claims.get("sub")==policy["subject"],"scope identity mismatch"
+            assert claims.get("client_id")==rp["clientId"] and claims.get("aud") in (resource,[resource]),"scope audience mismatch"
+            assert set(claims.get("scope","").split(" "))==expected,"scope unexpectedly changed"
+        verify_claim(tokens["access_token"],{"mail:read"})
+        old=refresh_scoped(tokens["refresh_token"])
+        verify_claim(old["access_token"],{"mail:read"})
+        old=refresh_scoped(old["refresh_token"],"mail:read")
+        verify_claim(old["access_token"],{"mail:read"})
+        scope="mail:read mail:prepare"
+        code,verifier=authorize()
+        status,_,body=exchange(code,verifier)
+        assert status==200,"new draft authorization failed"
+        new=json.loads(body)
+        verify_claim(new["access_token"],{"mail:read","mail:prepare"})
+        fresh=refresh_scoped(new["refresh_token"])
+        verify_claim(fresh["access_token"],{"mail:read","mail:prepare"})
+        fixture=dict(policy=policy,introspection=dict(rs,endpoint="https://localhost:18445/realms/mail-manager/protocol/openid-connect/token/introspect"),
+                     readToken=old["access_token"],prepareToken=fresh["access_token"])
+        result=subprocess.run(["node","ops/mail-issuer-prepare-check.ts"],input=json.dumps(fixture),text=True,timeout=40)
+        assert result.returncode==0,"real prepare MCP scope test failed"
+        for token in (old["refresh_token"],fresh["refresh_token"]):
+            status,_,_=send(session(),meta["revocation_endpoint"],dict(token=token,token_type_hint="refresh_token"),credentials)
+            assert status==200,"migration refresh revocation failed"
+        print("PASS: old read token remains read-only after optional scope migration and refresh; fresh grant prepares only",flush=True)
+        return
     check_mcp(tokens["access_token"])
     for kind in (() if existing else ("wrong-verifier","wrong-resource","wrong-secret")):
         code,verifier=authorize()
@@ -274,6 +358,8 @@ if __name__=="__main__":
             realm.CLIENT="existing-fixture-chatgpt"
             realm.SCOPE="existing:read"
             realm.write_private_package(ROOT/"existing","https://existing.example.invalid","https://chatgpt.com/connector/oauth/existing-ci-fixture")
+        elif sys.argv[1]=="verify-prepare-migration":
+            verify(migration=True)
         elif sys.argv[1] in ("verify","gateway","verify-existing","edge"):
             verify(sys.argv[1] in ("gateway","edge"),sys.argv[1]=="verify-existing",sys.argv[1]=="edge")
         else:

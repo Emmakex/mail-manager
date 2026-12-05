@@ -46,7 +46,7 @@ import pathlib,secrets,sys
 root=pathlib.Path(sys.argv[1])
 password=secrets.token_hex(32)
 (root/"postgres.env").write_text("POSTGRES_USER=identity\nPOSTGRES_DB=identity\nPOSTGRES_PASSWORD="+password+"\n")
-(root/"keycloak.env").write_text("KC_DB_PASSWORD="+password+"\n")
+(root/"keycloak.env").write_text("KC_DB_PASSWORD="+password+"\nKC_BOOTSTRAP_ADMIN_USERNAME=lab-admin\nKC_BOOTSTRAP_ADMIN_PASSWORD="+secrets.token_hex(32)+"\n")
 PY
 docker network create "$NET" >/dev/null
 docker volume create "$VOL" >/dev/null
@@ -169,3 +169,7 @@ done
 test "$READY" = 1 || { echo 'Disposable Caddy TLS edge failed readiness'; exit 1; }
 NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py edge
 echo 'PASS: actual Caddy TLS, restricted Unix socket bridge and authenticated MCP'
+
+# Additive scope migration on existing disposable realm, after normal read-only edge tests.
+NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-prepare-migration
+NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-existing
