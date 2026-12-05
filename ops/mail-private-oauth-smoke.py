@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 """Explicit operator smoke: new Mail Manager identity only, through local port 18082.
-No external callback, mailbox access, SMTP, credential output or service change.
+No external callback, SMTP, credential output or service change.\nExplicit --private-read-smoke checks real INBOX read-only access without printing message data.
 """
 import base64
 import hashlib
@@ -48,7 +48,7 @@ class Form(HTMLParser):
         if tag == "form" and d.get("id") == "kc-form-login":
             self.action = d.get("action")
 
-def run(root, origin):
+def run(root, origin, reads=False):
     s = root.lstat()
     require(stat.S_ISDIR(s.st_mode) and s.st_uid == os.getuid() and s.st_mode & 0o077 == 0
             and root.resolve() == root, "unsafe private directory")
@@ -93,7 +93,7 @@ def run(root, origin):
             return res.status,res.headers,data.decode("utf-8")
 
     def rpc(method, params, token=None, modern_headers=None):
-        connection=http.client.HTTPConnection("127.0.0.1",18082,timeout=15)
+        connection=http.client.HTTPConnection("127.0.0.1",18082,timeout=65)
         headers={"Host":host,"Content-Type":"application/json","Accept":"application/json, text/event-stream"}
         if token: headers["Authorization"]="Bearer "+token
         if modern_headers: headers.update(modern_headers)
@@ -157,15 +157,16 @@ def run(root, origin):
     require(status==200,"token exchange failed")
     tokens=json.loads(body)
     refresh=tokens["refresh_token"]
-    def check_status(token):
+    expected_tools={"mail_get_status"} | ({"mail_list_groups","mail_list_messages","mail_read_message"} if reads else set())
+    def check_status(token, live=False):
         result=parse_rpc(rpc("initialize",dict(protocolVersion="2025-03-26",capabilities={},
             clientInfo=dict(name="mail-private-smoke",version="1")),token))
         require("result" in result,"MCP initialize failed")
         result=parse_rpc(rpc("tools/list",{},token))
-        require([t["name"] for t in result["result"]["tools"]]==["mail_get_status"],"unexpected tools exposed")
+        require({t["name"] for t in result["result"]["tools"]}==expected_tools,"unexpected tools exposed")
         result=parse_rpc(rpc("tools/call",dict(name="mail_get_status",arguments={}),token))
         payload=json.loads(result["result"]["content"][0]["text"])
-        require(payload==dict(service="mail-manager",mode="connection-check",mailboxAccess=False,sendingEnabled=False),
+        require(payload==dict(service="mail-manager",mode="connection-check",mailboxAccess=reads,sendingEnabled=False),
                 "unexpected status payload")
         def modern(method,params=None,overrides=None):
             args=dict(params or {})
@@ -184,17 +185,49 @@ def run(root, origin):
         discovered=result(modern("server/discover"))
         require("2026-07-28" in discovered["supportedVersions"] and "tools" in discovered["capabilities"],"modern discovery mismatch")
         listed=result(modern("tools/list"))
-        require([t["name"] for t in listed["tools"]]==["mail_get_status"],"modern tool list mismatch")
+        require({t["name"] for t in listed["tools"]}==expected_tools,"modern tool list mismatch")
         called=result(modern("tools/call",{"name":"mail_get_status","arguments":{}}))
         require(json.loads(called["content"][0]["text"])==payload,"modern tool result mismatch")
         require(modern("server/discover",overrides={"Mcp-Method":"tools/list"})[0]==400,"method mismatch accepted")
         require(modern("tools/call",{"name":"mail_get_status","arguments":{}},{"Mcp-Name":"mail_send_approved"})[0]==400,"name mismatch accepted")
         print("LIVE_MODERN_MCP_DISCOVERY_LIST_CALL_OK",flush=True)
+        if reads:
+            def call(name, arguments):
+                v=result(modern("tools/call",{"name":name,"arguments":arguments}))
+                require(not v.get("isError"),"read tool returned error")
+                return json.loads(v["content"][0]["text"])
+            groups=call("mail_list_groups",{})
+            require(isinstance(groups,list) and len(groups)==4
+                    and {g["group"] for g in groups}=={"emmake","fliparas","iaempleado","kairoseth"},"group mismatch")
+            require(all(g["configured"] and g["credentialAvailable"] for g in groups if g["group"]!="emmake"),"dedicated mailbox not ready")
+            print("LIVE_AUTHENTICATED_GROUPS_OK",flush=True)
+            if live:
+                selected=None
+                for brand in ("fliparas","iaempleado","kairoseth"):
+                    envelope=call("mail_list_messages",{"brand":brand,"limit":1})
+                    require(envelope["group"]==brand,"mailbox group mismatch")
+                    data=envelope["data"]
+                    require(data["folder"]=="INBOX" and data["untrustedContent"] is True
+                            and re.fullmatch(r"[1-9][0-9]{0,9}",data["uidValidity"])
+                            and isinstance(data["messages"],list) and len(data["messages"])<=1,"mailbox listing invalid")
+                    if data["messages"] and selected is None:
+                        selected=(brand,data["messages"][0]["uid"],data["uidValidity"])
+                    print("LIVE_IMAP_LIST_OK",brand,flush=True)
+                if selected:
+                    brand,uid,validity=selected
+                    message=call("mail_read_message",{"brand":brand,"uid":uid,"uidValidity":validity})
+                    require(message["group"]==brand,"read group mismatch")
+                    data=message["data"]
+                    require(data["found"] is True and data["uid"]==uid and data["uidValidity"]==validity
+                            and data["untrustedContent"] is True and data["folder"]=="INBOX","read identity mismatch")
+                    print("LIVE_IMAP_MESSAGE_IDENTITY_OK",brand,flush=True)
+                else:
+                    print("LIVE_IMAP_MESSAGE_READ_SKIPPED_EMPTY_INBOXES",flush=True)
     def revoke(token):
         return send(session(),endpoint+"revoke",dict(token=token,token_type_hint="refresh_token"),basic)
     try:
-        check_status(tokens["access_token"])
-        print("LIVE_OWNER_PKCE_STATUS_ONLY_OK",flush=True)
+        check_status(tokens["access_token"],live=reads)
+        print("LIVE_OWNER_PKCE_READS_OK" if reads else "LIVE_OWNER_PKCE_STATUS_ONLY_OK",flush=True)
         status,_,body=send(session(),endpoint+"token",dict(grant_type="refresh_token",client_id=rp["clientId"],
             refresh_token=refresh,resource=resource),basic)
         require(status==200,"refresh failed")
@@ -213,7 +246,7 @@ def run(root, origin):
         if refresh:
             try: revoke(refresh)
             except Exception: pass
-    print("MAIL_PRIVATE_OAUTH_CERTIFIED",flush=True)
+    print("MAIL_PRIVATE_OAUTH_READS_CERTIFIED" if reads else "MAIL_PRIVATE_OAUTH_CERTIFIED",flush=True)
     print("NO_CALLBACK_CONTACTED_NO_EMAIL_SENT",flush=True)
 
 if __name__=="__main__":
@@ -221,6 +254,8 @@ if __name__=="__main__":
         require(os.getuid()!=0,"run as unprivileged operator")
         if sys.argv[1:]==["--private-smoke"]:
             run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com")
+        elif sys.argv[1:]==["--private-read-smoke"]:
+            run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com",reads=True)
         elif sys.argv[1:]==["--ci-fixture"] and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted":
             run(pathlib.Path(os.environ["LAB_DIR"])/"fixture","https://mail.example.invalid")
         else:
