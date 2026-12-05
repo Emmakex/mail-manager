@@ -1,10 +1,11 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
-// Loopback-only UI candidate. No approval publisher, public MCP, SMTP or credentials loader.
+// Loopback-only UI candidate. No public MCP, SMTP or credentials loader.
 import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import * as z from 'zod/v4';
 import {OwnerSessions,OWNER_ORIGIN,ownerPostAllowed,ownerCookie,clearOwnerCookie,readOwnerCookie} from './owner-review-session.ts';
 import type {OwnerReviewPlans} from './owner-review-plans.ts';
+import {publicationReceiptSchema,type OwnerApprovalPublisher} from './owner-approval-client.ts';
 import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewLocation} from './owner-review-ui.ts';
 const uuid=z.uuid(),hex=z.string().regex(/^[a-f0-9]{64}$/);
 const HOST=new URL(OWNER_ORIGIN).host;
@@ -29,7 +30,7 @@ async function form(req:IncomingMessage,keys:string[]){
   if(total!==Number(raw))throw Error('Incomplete body');
   return exact(new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))),keys);
 }
-export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewPlans,now=Date.now){
+export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewPlans,now=Date.now,publish?:OwnerApprovalPublisher){
   const loginChallenges=new Map<string,{draftId:string;expires:number}>();
   function loginForm(res:ServerResponse,draftId:string,failed=false){
     for(const [k,v] of loginChallenges)if(v.expires<=now())loginChallenges.delete(k);
@@ -67,7 +68,7 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewPlan
           const planId=hex.parse(exact(url.searchParams,['planId']).planId);
           if(!token||!sessions.authenticated(token))return deny(401);
           const p=plans.preview(planId,token,now());
-          return html(res,200,reviewPage(p,sessions.issue(token,{purpose:'decide',planId,draftId:p.draftId,digest:p.digest},p.expiresAt)));
+          return html(res,200,reviewPage(p,sessions.issue(token,{purpose:'decide',planId,draftId:p.draftId,digest:p.digest},p.expiresAt),publish!==undefined));
         }
         if(url.pathname==='/owner/logout'&&!url.search&&sessions.authenticated(token))return html(res,200,logoutPage(sessions.issue(token,{purpose:'logout'})));
         return deny(404);
@@ -93,6 +94,23 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewPlan
         const p=plans.begin(draftId,token,now());
         return redirect(res,reviewLocation('planId',p.planId));
       }
+      if(url.pathname==='/owner/approve'){
+        if(!publish)return deny(404);
+        const d=await form(req,['planId','draftId','digest','csrf']);
+        const planId=hex.parse(d.planId),draftId=uuid.parse(d.draftId),digest=hex.parse(d.digest);
+        if(!sessions.consume(token,d.csrf,{purpose:'decide',planId,draftId,digest}))return deny(403);
+        const decision=plans.decide({planId,draftId,digest,decision:'approve'},token,now());
+        if(decision.state!=='consumed')throw Error('Unexpected decision');
+        // Plan consumed before the only publication attempt. A lost response
+        // cannot be treated as a rejection or an instruction to retry.
+        try{
+          const receipt=publicationReceiptSchema.parse(await publish({planId,draftId,digest}));
+          if(receipt.id!==draftId||receipt.digest!==digest||receipt.expiresAt!==decision.manifest.expiresAt||receipt.expiresAt<=now())throw Error('Receipt mismatch');
+          return html(res,200,resultPage('Correo aprobado','La autorización exacta se ha registrado. Esta página no ha enviado ningún correo. El envío debe solicitarse por separado antes de la caducidad.',true));
+        }catch{
+          return html(res,409,resultPage('Autorización no confirmada','No repitas la aprobación. Comprueba el registro de autorización existente antes de continuar. Esta página no ejecuta envíos.',true));
+        }
+      }
       if(url.pathname==='/owner/reject'){
         const d=await form(req,['planId','draftId','digest','csrf']);
         const planId=hex.parse(d.planId),draftId=uuid.parse(d.draftId),digest=hex.parse(d.digest);
@@ -106,7 +124,7 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewPlan
         if(!sessions.logout(token,d.csrf))return deny(403);
         res.setHeader('Set-Cookie',clearOwnerCookie());return html(res,200,resultPage('Sesión cerrada','Puedes cerrar esta ventana.'));
       }
-      // Approval deliberately unavailable until privileged broker is integrated.
+      // No other owner actions are exposed.
       return deny(404);
     })().catch(()=>{if(!res.headersSent)deny(400);else res.end();});
   });

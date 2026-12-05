@@ -19,10 +19,11 @@ class BrokerTests(unittest.TestCase):
             return {"approved":True,"sent":False}
         def serve():
             with b:broker.handle(b,uid,publish)
-        t=threading.Thread(target=serve);t.start()
+        t=threading.Thread(target=serve)
         with a:
             a.settimeout(5)
             a.sendall(frame);a.shutdown(socket.SHUT_WR)
+            t.start()
             output=b""
             while True:
                 data=a.recv(4096)

@@ -12,6 +12,7 @@
   "include": [
     "src/**/*.ts",
     "test/**/*.ts",
-    "ops/approve-reviewed.ts"
+    "ops/approve-reviewed.ts",
+    "ops/publish-owner-approval.ts"
   ]
 }
