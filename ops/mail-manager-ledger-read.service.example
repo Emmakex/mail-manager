@@ -2,6 +2,8 @@
 # Existing SQLite WAL/SHM must be readable under read-only mount. Fail closed if not.
 [Unit]
 Description=Read-only Mail Manager commercial ledger
+BindsTo=mail-manager-ledger-wal.service
+After=mail-manager-ledger-wal.service
 [Service]
 Type=simple
 User=mail-manager
