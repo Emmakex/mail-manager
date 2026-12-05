@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 """Explicit operator smoke: new Mail Manager identity only, through local port 18082.
 No external callback, SMTP, credential output or service change.\nExplicit --private-read-smoke checks real INBOX read-only access without printing message data.
+Explicit --private-ledger-smoke takes an existing receipt UUID as JSON on stdin; checks ledger and groups without printing commercial data or reading message bodies.
 """
 import base64
 import hashlib
@@ -48,7 +49,7 @@ class Form(HTMLParser):
         if tag == "form" and d.get("id") == "kc-form-login":
             self.action = d.get("action")
 
-def run(root, origin, reads=False):
+def run(root, origin, reads=False, ledger_id=None):
     s = root.lstat()
     require(stat.S_ISDIR(s.st_mode) and s.st_uid == os.getuid() and s.st_mode & 0o077 == 0
             and root.resolve() == root, "unsafe private directory")
@@ -158,6 +159,9 @@ def run(root, origin, reads=False):
     tokens=json.loads(body)
     refresh=tokens["refresh_token"]
     expected_tools={"mail_get_status"} | ({"mail_list_groups","mail_list_messages","mail_read_message"} if reads else set())
+    if ledger_id is not None:
+        require(reads and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",ledger_id),"invalid receipt reference")
+        expected_tools |= {"mail_check_contact","mail_get_receipt"}
     def check_status(token, live=False):
         result=parse_rpc(rpc("initialize",dict(protocolVersion="2025-03-26",capabilities={},
             clientInfo=dict(name="mail-private-smoke",version="1")),token))
@@ -201,6 +205,13 @@ def run(root, origin, reads=False):
                     and {g["group"] for g in groups}=={"emmake","fliparas","iaempleado","kairoseth"},"group mismatch")
             require(all(g["configured"] and g["credentialAvailable"] for g in groups if g["group"]!="emmake"),"dedicated mailbox not ready")
             print("LIVE_AUTHENTICATED_GROUPS_OK",flush=True)
+            if ledger_id is not None:
+                contact=call("mail_check_contact",{"to":"fixture@example.invalid","leadId":"LEAD-999999999999"})
+                require(isinstance(contact,dict) and set(contact)=={"blocked","reserved"} and all(type(v) is bool for v in contact.values()),"ledger contact response mismatch")
+                print("LIVE_LEDGER_CONTACT_OK",flush=True)
+                receipt=call("mail_get_receipt",{"id":ledger_id})
+                require(isinstance(receipt,dict) and set(receipt)=={"id","brand","leadId","status","messageId","updatedAt","deliveryConfirmed"} and receipt["id"]==ledger_id and receipt["brand"] in ("fliparas","iaempleado","kairoseth") and receipt["status"] in ("prepared","sending","accepted","uncertain") and receipt["deliveryConfirmed"] is False,"ledger receipt mismatch")
+                print("LIVE_LEDGER_RECEIPT_OK",flush=True)
             if live:
                 selected=None
                 for brand in ("fliparas","iaempleado","kairoseth"):
@@ -226,7 +237,7 @@ def run(root, origin, reads=False):
     def revoke(token):
         return send(session(),endpoint+"revoke",dict(token=token,token_type_hint="refresh_token"),basic)
     try:
-        check_status(tokens["access_token"],live=reads)
+        check_status(tokens["access_token"],live=reads and ledger_id is None)
         print("LIVE_OWNER_PKCE_READS_OK" if reads else "LIVE_OWNER_PKCE_STATUS_ONLY_OK",flush=True)
         status,_,body=send(session(),endpoint+"token",dict(grant_type="refresh_token",client_id=rp["clientId"],
             refresh_token=refresh,resource=resource),basic)
@@ -246,7 +257,7 @@ def run(root, origin, reads=False):
         if refresh:
             try: revoke(refresh)
             except Exception: pass
-    print("MAIL_PRIVATE_OAUTH_READS_CERTIFIED" if reads else "MAIL_PRIVATE_OAUTH_CERTIFIED",flush=True)
+    print("MAIL_PRIVATE_OAUTH_LEDGER_CERTIFIED" if ledger_id is not None else "MAIL_PRIVATE_OAUTH_READS_CERTIFIED" if reads else "MAIL_PRIVATE_OAUTH_CERTIFIED",flush=True)
     print("NO_CALLBACK_CONTACTED_NO_EMAIL_SENT",flush=True)
 
 if __name__=="__main__":
@@ -256,6 +267,12 @@ if __name__=="__main__":
             run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com")
         elif sys.argv[1:]==["--private-read-smoke"]:
             run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com",reads=True)
+        elif sys.argv[1:]==["--private-ledger-smoke"]:
+            raw=sys.stdin.read(256)
+            require(len(raw)<256,"receipt input limit")
+            value=json.loads(raw)
+            require(isinstance(value,dict) and set(value)=={"id"} and isinstance(value["id"],str),"receipt input invalid")
+            run(pathlib.Path.home()/".mail-manager-oauth-candidate","https://mail-mcp.kairoseth.com",reads=True,ledger_id=value["id"])
         elif sys.argv[1:]==["--ci-fixture"] and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted":
             run(pathlib.Path(os.environ["LAB_DIR"])/"fixture","https://mail.example.invalid")
         else:
