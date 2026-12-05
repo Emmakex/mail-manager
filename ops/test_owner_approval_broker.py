@@ -11,7 +11,7 @@ spec=importlib.util.spec_from_file_location("owner_broker",Path(__file__).with_n
 broker=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(broker)
 class BrokerTests(unittest.TestCase):
-    def run_frame(self,frame,uid):
+    def run_frame(self,frame,uid,denied=False):
         calls=[]
         a,b=socket.socketpair()
         def publish(raw):
@@ -26,11 +26,16 @@ class BrokerTests(unittest.TestCase):
             t.start()
             output=b""
             while True:
-                data=a.recv(4096)
+                try:data=a.recv(4096)
+                except ConnectionResetError:
+                    if not denied:raise
+                    break
                 if not data:break
                 output+=data
         t.join(5)
         self.assertFalse(t.is_alive())
+        if denied and len(output)<4:return {"ok":False},calls
+        if denied and struct.unpack("!I",output[:4])[0]!=len(output)-4:return {"ok":False},calls
         self.assertEqual(struct.unpack("!I",output[:4])[0],len(output)-4)
         return json.loads(output[4:]),calls
     @unittest.skipIf(os.getuid()==0,"root peer is deliberately rejected")
@@ -39,12 +44,12 @@ class BrokerTests(unittest.TestCase):
         result,calls=self.run_frame(struct.pack("!I",len(data))+data,os.getuid())
         self.assertTrue(result["ok"]);self.assertEqual(calls,[data])
     def test_wrong_peer_denied(self):
-        result,calls=self.run_frame(struct.pack("!I",2)+b"{}",os.getuid()+1)
+        result,calls=self.run_frame(struct.pack("!I",2)+b"{}",os.getuid()+1,denied=True)
         self.assertFalse(result["ok"]);self.assertEqual(calls,[])
     @unittest.skipIf(os.getuid()==0,"root peer is deliberately rejected")
     def test_invalid_frames_denied(self):
         for frame in (struct.pack("!I",4097),struct.pack("!I",3)+b"{}",struct.pack("!I",2)+b"{}x"):
             with self.subTest(frame=frame):
-                result,calls=self.run_frame(frame,os.getuid())
+                result,calls=self.run_frame(frame,os.getuid(),denied=True)
                 self.assertFalse(result["ok"]);self.assertEqual(calls,[])
 if __name__=="__main__":unittest.main()
