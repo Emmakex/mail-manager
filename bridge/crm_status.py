@@ -463,9 +463,12 @@ def run_timer():
               (lambda raw: check_drive_attachment(raw, folder, lambda ref: fetch_with_google(info, folder, ref))) if allow_drive else None))
 
 def main():
-    from crm_execution_lock import execution_lock
-    with execution_lock():
-        run_timer()
+    from crm_execution_lock import execution_lock, ExecutionBusy
+    try:
+        with execution_lock():
+            run_timer()
+    except ExecutionBusy:
+        print("CRM execution busy; timer will resume on normal schedule")
 
 if __name__ == "__main__":
     try:
