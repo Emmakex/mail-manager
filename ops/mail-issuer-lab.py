@@ -1,0 +1,151 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+"""Disposable real issuer lab. Network requests connect only to local TLS."""
+import base64
+import hashlib
+import http.client
+import http.cookiejar
+import importlib.util
+import json
+import os
+import pathlib
+import secrets
+import ssl
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+
+ORIGIN = "https://mail.example.invalid"
+CALLBACK = "https://chatgpt.com/connector/oauth/mail-ci-fixture"
+ROOT = pathlib.Path(os.environ["LAB_DIR"])
+FIXTURE = ROOT / "fixture"
+assert os.environ.get("GITHUB_ACTIONS") == "true"
+assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+spec = importlib.util.spec_from_file_location("mail_realm", pathlib.Path(__file__).with_name("prepare-mail-realm.py"))
+realm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(realm)
+
+class LocalTLS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(lambda host, **kw: http.client.HTTPSConnection("localhost",18445,**kw),
+                            req, context=self._context)
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        return None
+
+class Form(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.action=None
+    def handle_starttag(self,tag,attrs):
+        d=dict(attrs)
+        if tag=="form" and d.get("id")=="kc-form-login":
+            self.action=d.get("action")
+
+def verify():
+    def read(name):
+        return json.loads((FIXTURE/name).read_text())
+    owner=read("owner-login.json")
+    rp=read("chatgpt-client.json")
+    policy=read("resource-policy.json")
+    rs=read("introspection.json")
+    issuer,resource=policy["issuer"],policy["resource"]
+    context=ssl.create_default_context(cafile=str(ROOT/"tls.crt"))
+    def session():
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}),LocalTLS(context=context),
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),NoRedirect())
+    def send(op,url,fields=None,credentials=None):
+        parsed=urllib.parse.urlsplit(url)
+        assert parsed.scheme=="https" and parsed.netloc=="mail.example.invalid" and parsed.path.startswith("/realms/mail-manager/"),"unexpected upstream URL"
+        headers={"Host":"localhost:18445"}
+        if credentials:
+            encoded=":".join(urllib.parse.quote_plus(v,safe="") for v in credentials)
+            headers["Authorization"]="Basic "+base64.b64encode(encoded.encode("ascii")).decode()
+        request=urllib.request.Request(url,data=urllib.parse.urlencode(fields).encode() if fields is not None else None,headers=headers)
+        try:
+            with op.open(request,timeout=15) as res:
+                return res.status,res.headers,res.read(262144).decode()
+        except urllib.error.HTTPError as res:
+            with res:
+                return res.code,res.headers,res.read(262144).decode()
+    op=session()
+    status,_,body=send(op,issuer+"/.well-known/openid-configuration")
+    assert status==200,"issuer discovery unavailable"
+    meta=json.loads(body)
+    assert meta["issuer"]==issuer,"issuer mismatch"
+    assert "S256" in meta["code_challenge_methods_supported"],"S256 unavailable"
+    for field,suffix in (("authorization_endpoint","auth"),("token_endpoint","token"),
+                         ("introspection_endpoint","token/introspect"),("revocation_endpoint","revoke")):
+        assert meta[field]==issuer+"/protocol/openid-connect/"+suffix,"issuer endpoint mismatch"
+    print("PASS: exact public issuer and endpoint metadata",flush=True)
+    def authorize():
+        browser=session()
+        verifier=secrets.token_urlsafe(48)
+        challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        state=secrets.token_hex(24)
+        params=dict(client_id=rp["clientId"],response_type="code",redirect_uri=CALLBACK,scope="mail:read",
+                    state=state,response_mode="query",code_challenge=challenge,code_challenge_method="S256",resource=resource,ui_locales="es-ES")
+        status,_,body=send(browser,meta["authorization_endpoint"]+"?"+urllib.parse.urlencode(params))
+        assert status==200,"login form unavailable"
+        form=Form();form.feed(body)
+        assert form.action,"login form missing"
+        status,headers,_=send(browser,urllib.parse.urljoin(issuer+"/",form.action),
+                             dict(username=owner["username"],password=owner["password"],credentialId=""))
+        assert status in (301,302,303,307,308),"login did not redirect"
+        loc=urllib.parse.urlsplit(headers["Location"])
+        cb=urllib.parse.urlsplit(CALLBACK)
+        assert (loc.scheme,loc.netloc,loc.path)==(cb.scheme,cb.netloc,cb.path),"callback mismatch"
+        q=urllib.parse.parse_qs(loc.query)
+        assert q.get("state")==[state] and len(q.get("code",[]))==1,"callback state/code mismatch"
+        return q["code"][0],verifier
+    credentials=(rp["clientId"],rp["clientSecret"])
+    def exchange(code,verifier,requested_resource=resource,auth=credentials):
+        return send(session(),meta["token_endpoint"],dict(grant_type="authorization_code",
+            client_id=rp["clientId"],code=code,code_verifier=verifier,redirect_uri=CALLBACK,resource=requested_resource),auth)
+    code,verifier=authorize()
+    status,_,body=exchange(code,verifier)
+    assert status==200,"confidential token exchange failed"
+    tokens=json.loads(body)
+    print("PASS: exact callback and S256 confidential authorization code exchange",flush=True)
+    def check_mcp(token):
+        # The trusted TLS endpoint stays local. The expected issuer and audience stay public-shaped.
+        fixture=dict(policy=policy,introspection=dict(rs,endpoint="https://localhost:18445/realms/mail-manager/protocol/openid-connect/token/introspect"),token=token)
+        result=subprocess.run(["node","ops/mail-issuer-policy-check.ts"],input=json.dumps(fixture),text=True,timeout=30)
+        assert result.returncode==0,"real MCP resource policy or status test failed"
+    check_mcp(tokens["access_token"])
+    for kind in ("wrong-verifier","wrong-resource","wrong-secret"):
+        code,verifier=authorize()
+        status,_,_=exchange(code, secrets.token_urlsafe(48) if kind=="wrong-verifier" else verifier,
+            "https://other.example.invalid/mcp" if kind=="wrong-resource" else resource,
+            (rp["clientId"],secrets.token_hex(32)) if kind=="wrong-secret" else credentials)
+        assert status in (400,401),"invalid exchange was not rejected"
+        print("PASS: rejected "+kind,flush=True)
+    def refresh(token):
+        return send(session(),meta["token_endpoint"],dict(grant_type="refresh_token",
+            client_id=rp["clientId"],refresh_token=token,resource=resource),credentials)
+    status,_,body=refresh(tokens["refresh_token"])
+    assert status==200,"refresh failed"
+    refreshed=json.loads(body)
+    check_mcp(refreshed["access_token"])
+    status,_,_=send(session(),meta["revocation_endpoint"],dict(token=refreshed["refresh_token"],
+                           token_type_hint="refresh_token"),credentials)
+    assert status==200,"revocation failed"
+    status,_,body=refresh(refreshed["refresh_token"])
+    assert status==400 and json.loads(body).get("error")=="invalid_grant","revoked refresh accepted"
+    print("PASS: real refresh and revocation",flush=True)
+
+if __name__=="__main__":
+    try:
+        if sys.argv[1]=="prepare":
+            realm.write_private_package(FIXTURE,ORIGIN,CALLBACK)
+        elif sys.argv[1]=="verify":
+            verify()
+        else:
+            raise ValueError()
+    except Exception as exc:
+        # Avoid dumping tokens, cookies, HTML or provider errors.
+        print("MAIL_ISSUER_LAB_FAILED:",type(exc).__name__,str(exc) if isinstance(exc,AssertionError) else "",file=sys.stderr)
+        sys.exit(1)
