@@ -1,0 +1,42 @@
+// Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+// Loopback-only integration candidate. Deliberately never imports the mail tool factory.
+import {createServer} from 'node:http';
+import {McpServer,createMcpHandler} from '@modelcontextprotocol/server';
+import {toNodeHandler} from '@modelcontextprotocol/node';
+import * as z from 'zod/v4';
+import type {ResourcePolicy} from './oauth-resource.ts';
+
+export function makeStatusLab(policy:ResourcePolicy){
+  const handler=createMcpHandler(()=>{
+    const mcp=new McpServer({name:'mail-manager-connection',version:'0.1.0'});
+    mcp.registerTool('mail_get_status',{description:'Verify authenticated connection only. No mailbox or sending access.',inputSchema:z.strictObject({}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}},
+      async()=>({content:[{type:'text' as const,text:JSON.stringify({service:'mail-manager',mode:'connection-check',mailboxAccess:false,sendingEnabled:false})}]}));
+    return mcp;
+  });
+  const dispatch=toNodeHandler(handler);
+  const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192},(req,res)=>{
+    res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+    const deny=(status:number)=>{res.statusCode=status;res.end();};
+    void (async()=>{
+      const addr=server.address();
+      if(!addr||typeof addr==='string'||addr.address!=='127.0.0.1'||req.socket.remoteAddress!=='127.0.0.1'||
+        req.headers.host!=='127.0.0.1:'+addr.port||req.headers.origin!==undefined)return deny(403);
+      if(req.method==='GET'&&req.url===new URL(policy.metadataUrl).pathname){
+        res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(policy.metadata()));
+      }
+      if(req.url!=='/mcp/mail-manager')return deny(404);
+      if(req.headersDistinct.authorization?.length&&req.headersDistinct.authorization.length!==1)return deny(400);
+      const auth=await policy.authorize(req.headers.authorization);
+      if(!auth.ok){res.setHeader('WWW-Authenticate',auth.challenge);return deny(auth.status);}
+      if(req.method!=='POST'){res.setHeader('Allow','POST');return deny(405);}
+      if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))return deny(415);
+      const length=req.headers['content-length'];
+      if(typeof length!=='string'||!/^\d+$/.test(length)||Number(length)>65536)return deny(413);
+      if(req.headers['transfer-encoding']!==undefined)return deny(400);
+      await dispatch(req,res);
+    })().catch(()=>{if(!res.headersSent)res.statusCode=500;res.end();});
+  });
+  server.maxConnections=16;server.keepAliveTimeout=5000;
+  server.on('close',()=>{void handler.close();});
+  return server;
+}
