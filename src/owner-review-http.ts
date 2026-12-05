@@ -1,0 +1,115 @@
+// Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+// Loopback-only UI candidate. No approval publisher, public MCP, SMTP or credentials loader.
+import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
+import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
+import * as z from 'zod/v4';
+import {OwnerSessions,OWNER_ORIGIN,ownerPostAllowed,ownerCookie,clearOwnerCookie,readOwnerCookie} from './owner-review-session.ts';
+import type {OwnerReviewPlans} from './owner-review-plans.ts';
+import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewLocation} from './owner-review-ui.ts';
+const uuid=z.uuid(),hex=z.string().regex(/^[a-f0-9]{64}$/);
+const HOST=new URL(OWNER_ORIGIN).host;
+const PRELOGIN='__Host-mail-prelogin';
+const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
+const cookieValue=(raw:string|undefined,name:string)=>{
+  if(typeof raw!=='string'||raw.length>4096)return undefined;
+  const found=raw.split(';').map(v=>v.trim()).filter(v=>v.startsWith(name+'='));
+  if(found.length!==1)return undefined;
+  const value=found[0].slice(name.length+1);return hex.safeParse(value).success?value:undefined;
+};
+const preCookie=(v:string,age:number)=>PRELOGIN+'='+v+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age;
+function exact(params:URLSearchParams,keys:string[]){
+  if([...params.keys()].length!==keys.length||keys.some(k=>params.getAll(k).length!==1))throw Error('Invalid form');
+  return Object.fromEntries(keys.map(k=>[k,params.get(k)!]));
+}
+async function form(req:IncomingMessage,keys:string[]){
+  const raw=req.headers['content-length'];
+  if(typeof raw!=='string'||!/^\d+$/.test(raw)||Number(raw)>4096||Number(raw)<1)throw Error('Invalid body');
+  const chunks:Buffer[]=[];let total=0;
+  for await(const chunk of req){const data=Buffer.from(chunk);total+=data.length;if(total>4096)throw Error('Body limit');chunks.push(data);}
+  if(total!==Number(raw))throw Error('Incomplete body');
+  return exact(new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))),keys);
+}
+export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewPlans,now=Date.now){
+  const loginChallenges=new Map<string,{draftId:string;expires:number}>();
+  function loginForm(res:ServerResponse,draftId:string,failed=false){
+    for(const [k,v] of loginChallenges)if(v.expires<=now())loginChallenges.delete(k);
+    if(loginChallenges.size>=64){return html(res,429,resultPage('Acceso temporalmente limitado','Inténtalo más tarde.'));}
+    const csrf=randomBytes(32).toString('hex');
+    loginChallenges.set(hash(csrf),{draftId,expires:now()+300000});
+    res.setHeader('Set-Cookie',preCookie(csrf,300));return html(res,failed?401:200,loginPage(draftId,csrf,failed));
+  }
+  function html(res:ServerResponse,status:number,body:string){
+    res.statusCode=status;res.setHeader('Content-Type','text/html; charset=utf-8');res.end(body);
+  }
+  function redirect(res:ServerResponse,location:string){res.statusCode=303;res.setHeader('Location',location);res.end();}
+  const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192},(req,res)=>{
+    res.setHeader('Cache-Control','no-store, max-age=0');res.setHeader('Pragma','no-cache');
+    res.setHeader('Content-Security-Policy',ownerCsp);res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
+    const deny=(status:number)=>html(res,status,resultPage('Revisión no disponible','No se ha autorizado ni enviado ningún correo.'));
+    void(async()=>{
+      if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==HOST||req.headers.authorization!==undefined||req.headers['transfer-encoding']!==undefined)return deny(403);
+      for(const name of ['host','origin','cookie','content-type','content-length','authorization'])if((req.headersDistinct[name]?.length??0)>1)return deny(400);
+      if(!req.url||req.url.length>512||!req.url.startsWith('/owner/')||req.url.startsWith('//'))return deny(404);
+      const url=new URL(req.url,OWNER_ORIGIN);
+      if(url.origin!==OWNER_ORIGIN||url.hash)return deny(404);
+      const token=readOwnerCookie(req.headers.cookie);
+      if(req.method==='GET'){
+        if(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')return deny(400);
+        if(req.headers.origin!==undefined&&req.headers.origin!==OWNER_ORIGIN)return deny(403);
+        if(url.pathname==='/owner/review'){
+          if(url.searchParams.has('draftId')){
+            const draftId=uuid.parse(exact(url.searchParams,['draftId']).draftId);
+            if(!sessions.authenticated(token))return loginForm(res,draftId);
+            return html(res,200,beginPage(draftId,sessions.issue(token,{purpose:'begin',draftId})));
+          }
+          const planId=hex.parse(exact(url.searchParams,['planId']).planId);
+          if(!token||!sessions.authenticated(token))return deny(401);
+          const p=plans.preview(planId,token,now());
+          return html(res,200,reviewPage(p,sessions.issue(token,{purpose:'decide',planId,draftId:p.draftId,digest:p.digest},p.expiresAt)));
+        }
+        if(url.pathname==='/owner/logout'&&!url.search&&sessions.authenticated(token))return html(res,200,logoutPage(sessions.issue(token,{purpose:'logout'})));
+        return deny(404);
+      }
+      if(req.method!=='POST'||url.search)return deny(405);
+      if(!ownerPostAllowed(req.headers.origin,req.headers['content-type']))return deny(403);
+      if(url.pathname==='/owner/login'){
+        const data=await form(req,['draftId','csrf','password']),draftId=uuid.parse(data.draftId),csrf=hex.parse(data.csrf);
+        const ck=cookieValue(req.headers.cookie,PRELOGIN);
+        if(!ck||!timingSafeEqual(Buffer.from(ck,'hex'),Buffer.from(csrf,'hex')))return deny(403);
+        const key=hash(csrf),challenge=loginChallenges.get(key);
+        if(!challenge||challenge.expires<=now()||challenge.draftId!==draftId)return deny(403);
+        loginChallenges.delete(key);
+        const authenticated=await sessions.login(data.password);
+        if(!authenticated)return loginForm(res,draftId,true);
+        res.setHeader('Set-Cookie',[ownerCookie(authenticated),preCookie('',0)]);
+        return redirect(res,reviewLocation('draftId',draftId));
+      }
+      if(!token||!sessions.authenticated(token))return deny(401);
+      if(url.pathname==='/owner/begin'){
+        const data=await form(req,['draftId','csrf']),draftId=uuid.parse(data.draftId);
+        if(!sessions.consume(token,data.csrf,{purpose:'begin',draftId}))return deny(403);
+        const p=plans.begin(draftId,token,now());
+        return redirect(res,reviewLocation('planId',p.planId));
+      }
+      if(url.pathname==='/owner/reject'){
+        const d=await form(req,['planId','draftId','digest','csrf']);
+        const planId=hex.parse(d.planId),draftId=uuid.parse(d.draftId),digest=hex.parse(d.digest);
+        if(!sessions.consume(token,d.csrf,{purpose:'decide',planId,draftId,digest}))return deny(403);
+        const result=plans.decide({planId,draftId,digest,decision:'reject'},token,now());
+        if(result.state!=='rejected')throw Error('Unexpected decision');
+        return html(res,200,resultPage('Revisión rechazada','El plan de revisión se ha cerrado. El borrador reservado permanece intacto y no se ha enviado.',true));
+      }
+      if(url.pathname==='/owner/logout'){
+        const d=await form(req,['csrf']);
+        if(!sessions.logout(token,d.csrf))return deny(403);
+        res.setHeader('Set-Cookie',clearOwnerCookie());return html(res,200,resultPage('Sesión cerrada','Puedes cerrar esta ventana.'));
+      }
+      // Approval deliberately unavailable until privileged broker is integrated.
+      return deny(404);
+    })().catch(()=>{if(!res.headersSent)deny(400);else res.end();});
+  });
+  server.maxConnections=16;server.keepAliveTimeout=5000;
+  return server;
+}
