@@ -15,7 +15,13 @@ for path in ("/etc/mail-manager","/etc/mail-manager-oauth","/etc/mail-manager-ow
         if os.listdir(path):raise SystemExit("PRODUCTION_PATH_VISIBLE")
     except PermissionError:
         pass
-if not os.statvfs("/usr").f_flag & os.ST_RDONLY or not os.statvfs(root).f_flag & os.ST_RDONLY:
+usr_flags=os.statvfs("/usr").f_flag
+lab_flags=os.statvfs(root).f_flag
+usr_readonly=bool(usr_flags & os.ST_RDONLY)
+lab_readonly=bool(lab_flags & os.ST_RDONLY)
+print(f"PDF_LAB_USR_READONLY={int(usr_readonly)} FLAGS={usr_flags:#x}",flush=True)
+print(f"PDF_LAB_ROOT_READONLY={int(lab_readonly)} FLAGS={lab_flags:#x}",flush=True)
+if not usr_readonly or not lab_readonly:
     raise SystemExit("READONLY_SYSTEM_REQUIRED")
 credential=os.environ.get("CREDENTIALS_DIRECTORY","")
 if not credential.startswith("/run/credentials/mail-pdf-digest-lab@") or not credential.endswith(".service"):
