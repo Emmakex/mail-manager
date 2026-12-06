@@ -9,16 +9,20 @@ test('one-shot pilot binds private permit and exact independent owner decision b
   const permit={pilotId:'a'.repeat(64),host:'fixture.example.com',address:'8.8.8.8',expectedSha256:'c'.repeat(64),expiresAt:Date.now()+60000};
   const reference={download_url:'https://fixture.example.com/a?sig=private',file_id:'private-id',mime_type:'application/pdf'};
   let calls=0;
-  const pilot=new PdfOwnerPilot(sessions,permit,async(raw)=>{
+  let reviewed=false;
+  const pilot=new PdfOwnerPilot(sessions,{pilotId:permit.pilotId,expectedSha256:permit.expectedSha256,expiresAt:permit.expiresAt},async(raw)=>{
     calls++;const r=parsePilotRequest(raw,permit);assert.equal(r.download_url,reference.download_url);
     return {size:42,sha256:permit.expectedSha256,mime:'application/pdf',bytesRetrieved:true,provenanceVerified:false,attachmentStored:false,approvalCreated:false,sent:false};
-  });
+  },undefined,()=>{if(!reviewed)throw Error('not reviewed');return permit;});
   try{
     const offered=pilot.offer(reference);assert.equal(offered.bytesRetrieved,false);
     assert.doesNotMatch(JSON.stringify(offered),/sig=private|private-id/);
     assert.throws(()=>pilot.offer(reference));
     await assert.rejects(pilot.decide('oauth','fake',offered.reviewId,'approve'));
     const token=await sessions.login('b'.repeat(64));assert.ok(token);
+    assert.equal(offered.observedHostname,permit.host);
+    assert.throws(()=>pilot.review(token,offered.reviewId));assert.equal(calls,0);
+    reviewed=true;
     const plan=pilot.review(token,offered.reviewId);
     await assert.rejects(pilot.decide(token,plan.reject,offered.reviewId,'approve'));assert.equal(calls,0);
     const result=await pilot.decide(token,plan.approve,offered.reviewId,'approve');

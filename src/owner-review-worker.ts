@@ -11,7 +11,7 @@ import {createOwnerDraftClient,OWNER_DRAFT_SOCKET} from './owner-draft-reader.ts
 import {createOwnerApprovalClient,OWNER_APPROVAL_SOCKET} from './owner-approval-client.ts';
 import {makeOwnerReviewHttp} from './owner-review-http.ts';
 import {PdfOwnerPilot} from './pdf-owner-pilot.ts';
-import {readOwnerPdfPilotPermit} from './pdf-pilot-owner-credential.ts';
+import {readOwnerPdfPilotOffer,readReviewedPdfPilotPermit} from './pdf-pilot-owner-credential.ts';
 import {makePdfPilotIntakeSocket,PILOT_OWNER_SOCKET} from './pdf-pilot-intake-socket.ts';
 import {dispatchPdfPilot} from './pdf-pilot-dispatch.ts';
 
@@ -69,12 +69,15 @@ function main(){
       if(edge!=='1')throw Error('Restricted owner edge required');
       const parent=lstatSync('/run/mail-pdf-pilot'),priv=lstatSync('/run/mail-pdf-pilot/owner');
       if(!parent.isDirectory()||parent.uid!==0||(parent.mode&0o777)!==0o755||!priv.isDirectory()||priv.uid!==uid||(priv.mode&0o777)!==0o700)throw Error('Unsafe PDF pilot state');
-      const permit=readOwnerPdfPilotPermit();
-      pilot=new PdfOwnerPilot(sessions,permit,dispatchPdfPilot,()=>{
-        const fd=openSync('/run/mail-pdf-pilot/owner/'+permit.pilotId+'.offered',constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW|constants.O_WRONLY,0o600);
+      const offer=readOwnerPdfPilotOffer();
+      pilot=new PdfOwnerPilot(sessions,offer,dispatchPdfPilot,()=>{
+        const fd=openSync('/run/mail-pdf-pilot/owner/'+offer.pilotId+'.offered',constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW|constants.O_WRONLY,0o600);
         try{writeSync(fd,'consumed\n');fsyncSync(fd);}finally{closeSync(fd);}
         const d=openSync('/run/mail-pdf-pilot/owner',constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
         try{fsyncSync(d);}finally{closeSync(d);}
+      },readReviewedPdfPilotPermit,host=>{
+        const fd=openSync('/run/mail-pdf-pilot/owner/observed-host',constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW|constants.O_WRONLY,0o600);
+        try{writeSync(fd,host+'\n');fsyncSync(fd);}finally{closeSync(fd);}
       });
       intake=makePdfPilotIntakeSocket(pilot);
     }
