@@ -45,7 +45,7 @@ jobs:
           bash -n ops/ovh-mail-owner-broker-boundary.sh
           bash -n ops/ovh-mail-owner-approval-enable.sh
           PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_approve.py'
-          python3 -m py_compile ops/owner-approval-boundary-probe.py
+          python3 -m py_compile ops/owner-approval-boundary-probe.py ops/pdf-digest-broker.py
           python3 -m py_compile ops/owner-approval-production-guard.py
           PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_diagnostic.py'
           PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_restricted.py'
