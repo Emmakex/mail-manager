@@ -6,8 +6,9 @@ import * as z from 'zod/v4';
 import {OwnerSessions,OWNER_ORIGIN,ownerPostAllowed,ownerCookie,clearOwnerCookie,readOwnerCookie} from './owner-review-session.ts';
 import type {OwnerReviewApi} from './owner-review-plans.ts';
 import {publicationReceiptSchema,type OwnerApprovalPublisher} from './owner-approval-client.ts';
+import type {PdfOwnerReviewLab} from './pdf-owner-review-lab.ts';
 import {OwnerIngress,OWNER_CLIENT_HEADER} from './owner-ingress.ts';
-import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewLocation} from './owner-review-ui.ts';
+import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewLocation,pdfLabLocation,pdfLabLoginPage,pdfLabReviewPage} from './owner-review-ui.ts';
 const uuid=z.uuid(),hex=z.string().regex(/^[a-f0-9]{64}$/);
 const HOST=new URL(OWNER_ORIGIN).host;
 const PRELOGIN='__Host-mail-prelogin';
@@ -31,10 +32,10 @@ async function form(req:IncomingMessage,keys:string[]){
   if(total!==Number(raw))throw Error('Incomplete body');
   return exact(new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))),keys);
 }
-export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false){
+export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>){
   const ingress=new OwnerIngress();
-  const loginChallenges=new Map<string,{draftId:string;expires:number;source:string}>();
-  function loginForm(res:ServerResponse,draftId:string,source:string,previous?:string,failed=false){
+  const loginChallenges=new Map<string,{target:string;kind:'draft'|'pdf';expires:number;source:string}>();
+  function loginForm(res:ServerResponse,target:string,source:string,previous?:string,failed=false,kind:'draft'|'pdf'='draft'){
     for(const [k,v] of loginChallenges)if(v.expires<=now())loginChallenges.delete(k);
     // Reload replaces the caller's own outstanding challenge. No cross-source eviction.
     if(previous){const old=loginChallenges.get(hash(previous));if(old?.source===source)loginChallenges.delete(hash(previous));}
@@ -43,8 +44,8 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
       return html(res,429,resultPage('Acceso temporalmente limitado','Inténtalo más tarde.'));
     }
     const csrf=randomBytes(32).toString('hex');
-    loginChallenges.set(hash(csrf),{draftId,expires:now()+300000,source});
-    res.setHeader('Set-Cookie',preCookie(csrf,300));return html(res,failed?401:200,loginPage(draftId,csrf,failed));
+    loginChallenges.set(hash(csrf),{target,kind,expires:now()+300000,source});
+    res.setHeader('Set-Cookie',preCookie(csrf,300));return html(res,failed?401:200,kind==='draft'?loginPage(target,csrf,failed):pdfLabLoginPage(target,csrf,failed));
   }
   function html(res:ServerResponse,status:number,body:string){
     res.statusCode=status;res.setHeader('Content-Type','text/html; charset=utf-8');res.end(body);
@@ -73,6 +74,14 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
       if(req.method==='GET'){
         if(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')return deny(400);
         if(req.headers.origin!==undefined&&req.headers.origin!==OWNER_ORIGIN)return deny(403);
+        if(url.pathname==='/owner/pdf-review'){
+          if(!pdfLab)return deny(404);
+          const reviewId=hex.parse(exact(url.searchParams,['reviewId']).reviewId);
+          if(!token||!sessions.authenticated(token))return loginForm(res,reviewId,source,cookieValue(req.headers.cookie,PRELOGIN),false,'pdf');
+          const p=pdfLab.review(token,reviewId);
+          if(p.syntheticOnly!==true||p.reviewId!==reviewId)return deny(403);
+          return html(res,200,pdfLabReviewPage(p));
+        }
         if(url.pathname==='/owner/review'){
           if(url.searchParams.has('draftId')){
             const draftId=uuid.parse(exact(url.searchParams,['draftId']).draftId);
@@ -90,19 +99,32 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
       }
       if(req.method!=='POST'||url.search)return deny(405);
       if(!ownerPostAllowed(req.headers.origin,req.headers['content-type']))return deny(403);
-      if(url.pathname==='/owner/login'){
-        const data=await form(req,['draftId','csrf','password']),draftId=uuid.parse(data.draftId),csrf=hex.parse(data.csrf);
+      if(url.pathname==='/owner/login'||url.pathname==='/owner/pdf-login'){
+        const isPdf=url.pathname==='/owner/pdf-login';
+        if(isPdf&&!pdfLab)return deny(404);
+        const kind=isPdf?'pdf':'draft',field=isPdf?'reviewId':'draftId';
+        const data=await form(req,[field,'csrf','password']),target=(isPdf?hex:uuid).parse(data[field]),csrf=hex.parse(data.csrf);
         const ck=cookieValue(req.headers.cookie,PRELOGIN);
         if(!ck||!timingSafeEqual(Buffer.from(ck,'hex'),Buffer.from(csrf,'hex')))return deny(403);
         const key=hash(csrf),challenge=loginChallenges.get(key);
-        if(!challenge||challenge.expires<=now()||challenge.draftId!==draftId||challenge.source!==source)return deny(403);
+        if(!challenge||challenge.expires<=now()||challenge.kind!==kind||challenge.target!==target||challenge.source!==source)return deny(403);
         loginChallenges.delete(key);
         const authenticated=await sessions.login(data.password);
-        if(!authenticated)return loginForm(res,draftId,source,undefined,true);
+        if(!authenticated)return loginForm(res,target,source,undefined,true,kind);
         res.setHeader('Set-Cookie',[ownerCookie(authenticated),preCookie('',0)]);
-        return redirect(res,reviewLocation('draftId',draftId));
+        return redirect(res,isPdf?pdfLabLocation(target):reviewLocation('draftId',target));
       }
       if(!token||!sessions.authenticated(token))return deny(401);
+      if(url.pathname==='/owner/pdf-approve'||url.pathname==='/owner/pdf-reject'){
+        if(!pdfLab)return deny(404);
+        const data=await form(req,['reviewId','csrf']),reviewId=hex.parse(data.reviewId);
+        const decision=url.pathname==='/owner/pdf-approve'?'approve':'reject';
+        try{
+          const r=pdfLab.decide(token,data.csrf,reviewId,decision);
+          if(r.syntheticOnly!==true||r.decision!==decision)return deny(403);
+          return html(res,200,resultPage(decision==='approve'?'Diagnóstico sintético autorizado':'Diagnóstico sintético rechazado','No se ha descargado ningún PDF real, creado una aprobación comercial ni enviado un correo.',true));
+        }catch{return deny(403);}
+      }
       if(url.pathname==='/owner/begin'){
         const data=await form(req,['draftId','csrf']),draftId=uuid.parse(data.draftId);
         if(!sessions.consume(token,data.csrf,{purpose:'begin',draftId}))return deny(403);

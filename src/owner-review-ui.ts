@@ -32,3 +32,14 @@ export function reviewPage(p:ReturnType<OwnerReviewPlans['preview']>,rejectCsrf:
 export function logoutPage(csrf:string){return page('Cerrar sesión','<section class="panel"><h1>Cerrar sesión</h1><form method="post" action="/owner/logout">'+field('csrf',csrf)+'<button type="submit">Confirmar cierre de sesión</button></form></section>',true);}
 export const resultPage=(title:string,detail:string,logged=false)=>page(title,'<section class="panel"><h1>'+escape(title)+'</h1><p>'+escape(detail)+'</p></section>',logged);
 export const reviewLocation=route;
+
+/** Optional PDF laboratory UI. Raw signed URLs, file IDs and credentials are never rendered. */
+export function pdfLabLocation(reviewId:string){return '/owner/pdf-review?reviewId='+encodeURIComponent(reviewId);}
+export function pdfLabLoginPage(reviewId:string,csrf:string,failed=false){
+  return page('Acceso privado PDF','<section class="panel"><div class="eyebrow">Acceso del propietario</div><h1>Revisión de diagnóstico PDF</h1><p class="muted">Usa la credencial independiente de Mail Manager. Esta prueba no descarga ni adjunta documentos reales.</p>'+(failed?'<p role="alert" class="notice">Acceso no disponible. Comprueba tu credencial o inténtalo más tarde.</p>':'')+'<form method="post" action="/owner/pdf-login">'+field('reviewId',reviewId)+field('csrf',csrf)+'<label for="password">Clave de propietario</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="64" spellcheck="false"><button type="submit">Acceder a la revisión</button></form></section>');
+}
+export function pdfLabReviewPage(p:{reviewId:string;host:string;expectedSha256:string;expiresAt:number;reject:string;approve:string;syntheticOnly:true}){
+  const pair=(label:string,value:string)=>'<div><dt>'+escape(label)+'</dt><dd>'+visible(value)+'</dd></div>';
+  const hidden=field('reviewId',p.reviewId);
+  return page('Revisar diagnóstico PDF','<section class="panel"><h1>Revisión de diagnóstico PDF</h1><div class="notice" role="status">Solo laboratorio sintético. No se descargará, almacenará ni enviará ningún PDF real.</div><dl class="meta">'+pair('Destino',p.host)+pair('Tipo','application/pdf')+pair('Válido hasta',new Date(p.expiresAt).toISOString())+pair('SHA-256 esperado',p.expectedSha256)+'</dl><p class="muted">La decisión es independiente de cualquier autorización comercial.</p><div class="actions"><form method="post" action="/owner/pdf-reject">'+hidden+field('csrf',p.reject)+'<button class="reject" type="submit">Rechazar diagnóstico</button></form><form method="post" action="/owner/pdf-approve">'+hidden+field('csrf',p.approve)+'<button type="submit">Autorizar diagnóstico sintético</button></form></div></section>',true);
+}
