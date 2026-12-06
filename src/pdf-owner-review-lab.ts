@@ -115,14 +115,14 @@ export class PdfOwnerReviewLab{
   }
   // Fixed child receives only transport inputs after the owner has consumed the nonce.
   // The issuer's cookie, SQLite state, key and nonce never cross this process boundary.
-  async inspectSeparatedSynthetic(reviewId:string,reference:unknown){
+  async inspectSeparatedSynthetic(reviewId:string,reference:unknown,dispatch:typeof runSeparatedPdfFixture=runSeparatedPdfFixture){
     try{
       const p=this.#take(reviewId);
       const active=()=>!this.#closed&&p.lease.active();
       if(!active()||!this.#ledger.consumeSynthetic(p.nonce,reference,p.binding,p.review).labMatch)throw deny();
       const result=await runAuthorizedSyntheticTask(async(signal,check)=>{
         check();
-        return runSeparatedPdfFixture({download_url:p.reference.download_url,host:p.review.host,expectedSha256:p.review.expectedSha256,expiresAt:p.review.expiresAt,mime:'application/pdf'},signal);
+        return dispatch({download_url:p.reference.download_url,host:p.review.host,expectedSha256:p.review.expectedSha256,expiresAt:p.review.expiresAt,mime:'application/pdf'},signal);
       },active,p.review.expiresAt,this.#clock,()=>{});
       if(!active()||this.#clock()>=p.review.expiresAt||result.sha256!==p.review.expectedSha256)throw deny();
       return result;

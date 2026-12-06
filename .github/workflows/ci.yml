@@ -85,6 +85,9 @@ jobs:
       - name: Separated PDF worker distinct identity isolation
         timeout-minutes: 2
         run: bash ops/ci-pdf-separated-isolation.sh
+      - name: Private separated PDF Unix channel
+        timeout-minutes: 2
+        run: bash ops/ci-pdf-separated-channel.sh
       - name: CRM bridge offline unit tests
         run: python3 -m unittest discover -s bridge -p 'test_*.py'
       - name: Production dependency audit

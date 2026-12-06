@@ -222,3 +222,12 @@ Commit 378abe94b865895e1ed4df0c2495e79265b5ca33; CI 47665057981, checks job 1461
 ## 11G.4-D7 — Distinct runtime identity CI candidate
 
 Hosted CI only: stage root-owned allowlisted source and locked Zod; runner-owned 0700 synthetic issuer directory with positive read controls before/after. Launch temporary DynamicUser systemd unit with distinct UID, no capabilities, NoNewPrivileges, read-only mounts, no IP socket families/egress, private home/tmp and bounded runtime. Probe actual UID difference, denied read/write of known issuer file, Unix socket positive control, run exact separated child on fixed synthetic request and deny digest mismatch, extra key and live host. Cleanup unit and stage. CI pending. This tests OS isolation and the child contract, not an actual issuer-to-service private socket or production identity; root-mediated fixture input is not proof of authenticated owner dispatch. No OVH changes, actual download or mail send. No live egress exception.
+
+
+## 11G.4-D7 — Certification
+
+Commit 22fb9c658983ca875edd1f11f8ea66a025320424; CI 47665585745, checks job 146132677395: 164 Node tests passed with no failures/skips. Distinct UID, DAC, read-only mounts, network denial, digest and negative-case markers passed; production dependency audit reported zero vulnerabilities. Conditional issuer-lab job skipped.
+
+## 11G.4-D8 — Private synthetic Unix channel candidate
+
+Reuse the existing synthetic broker and framing with a temporary socket-activated DynamicUser systemd service. Root-owned stage, mode 0600 socket owned by runner, exact SO_PEERCRED UID gate (including root rejection), no IP sockets/egress, bounded runtime. New trusted local socket client sends only the strict separated request and validates bounded response and digest. CI issuer performs actual independent simulated owner login and durable nonce consumption, then dispatches one approved request through the Unix socket, rejects missing/mismatched/reused authorization before dispatch. Root negative tests peer UID independently of socket DAC. No permanent unit installation, no production or real transfer. CI pending. Cancellation closes the issuer connection; remote worker may run until completion or bounded runtime, so live cancellation requires additional enforcement. Root-mediated service setup and synthetic owner identity do not certify actual production authorization or OVH configuration. The old host-only worker remains blocked.
