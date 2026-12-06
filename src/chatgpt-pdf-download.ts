@@ -71,19 +71,19 @@ function nodeTransport():PdfTransport{
 }
 // Transport-level controls, not proof of authorization or provider provenance.
 // An authorized consumer must supply the revocation signal and independent digest.
-export async function retrievePdfWithTransport(raw:string,permit:PdfDownloadPermit,declaredMime:string|undefined,transport:PdfTransport,external?:AbortSignal,expectedSha256?:string){
-  const p=activePdfPermit(permit),u=reviewedPdfTarget(raw,p.host);
+export async function retrievePdfWithTransport(raw:string,permit:PdfDownloadPermit,declaredMime:string|undefined,transport:PdfTransport,external?:AbortSignal,expectedSha256?:string,clock:()=>number=Date.now){
+  const p=activePdfPermit(permit,clock()),u=reviewedPdfTarget(raw,p.host);
   if(declaredMime!==undefined&&declaredMime!=='application/pdf')throw denied();
   if(expectedSha256!==undefined&&!/^[a-f0-9]{64}$/.test(expectedSha256))throw denied();
   const controller=new AbortController();
   const cancel=()=>controller.abort();
   if(external?.aborted)throw denied();
   external?.addEventListener('abort',cancel,{once:true});
-  const started=Date.now(),limit=Math.min(12000,p.expiresAt-started);
+  const started=clock(),limit=Math.min(12000,p.expiresAt-started);
   let last=started;
   const check=()=>{
-    const now=Date.now();
-    if(controller.signal.aborted||now<last||now>=p.expiresAt||now-started>=limit){cancel();throw denied();}
+    const now=clock();
+    if(!Number.isSafeInteger(now)||now<0||controller.signal.aborted||now<last||now>=p.expiresAt||now-started>=limit){cancel();throw denied();}
     last=now;
   };
   const timer=setTimeout(cancel,Math.max(0,limit));

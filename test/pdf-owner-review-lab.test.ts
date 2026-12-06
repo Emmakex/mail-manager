@@ -8,6 +8,7 @@ import {randomBytes,createHash} from 'node:crypto';
 import {OwnerSessions} from '../src/owner-review-session.ts';
 import {EpochFencedPdfLab,initializePdfEpochAnchor} from '../src/pdf-epoch-fenced-lab.ts';
 import {PdfOwnerReviewLab} from '../src/pdf-owner-review-lab.ts';
+import type {PdfTransport} from '../src/chatgpt-pdf-download.ts';
 const fixture=Buffer.from('%PDF-1.7\nSynthetic owner fixture\n%%EOF\n');
 const password='a'.repeat(64),digest=createHash('sha256').update(fixture).digest('hex');
 function response(onRead=()=>{}){
@@ -194,5 +195,59 @@ test('transport factory error consumes permission with no retry',async()=>{
     await assert.rejects(f.lab.inspect(p.id,ref,factory),deny);
     await assert.rejects(f.lab.inspect(p.id,ref,factory),deny);
     assert.equal(starts,1);
+  }finally{f.cleanup();}
+});
+
+function pinned(body=response()){
+  const calls={dns:0,open:0,close:0};
+  const transport:PdfTransport={
+    async resolve4(host){assert.equal(host,'fixture.example.test');calls.dns++;return ['8.8.8.8'];},
+    async open(target){calls.open++;assert.deepEqual(target,{address:'8.8.8.8',host:'fixture.example.test',path:'/a?sig=synthetic-secret'});return {reply:body,close(){calls.close++;}};}
+  };
+  return {calls,transport};
+}
+test('owner decision reaches pinned synthetic transport exactly once with redacted digest',async()=>{
+  const f=setup();try{
+    const p=await approved(f),t=pinned();
+    const r=await f.lab.inspectPinnedSynthetic(p.id,ref,t.transport);
+    assert.deepEqual(r,{syntheticIntegrityVerified:true,size:fixture.length,sha256:digest,mime:'application/pdf',destinationApproved:false,provenanceVerified:false,bytesRetrieved:false,attachmentStored:false,approvalCreated:false,sent:false});
+    assert.deepEqual(t.calls,{dns:1,open:1,close:1});
+    await assert.rejects(f.lab.inspectPinnedSynthetic(p.id,ref,t.transport),deny);
+    assert.deepEqual(t.calls,{dns:1,open:1,close:1});
+  }finally{f.cleanup();}
+});
+test('pinned transport cannot resolve DNS without exact reviewed reference',async()=>{
+  const f=setup();try{
+    const t=pinned(),p=f.prepare();
+    await assert.rejects(f.lab.inspectPinnedSynthetic(p.reviewId,ref,t.transport),deny);
+    const token=await f.sessions.login(password);assert.ok(token);
+    const r=f.lab.review(token,p.reviewId);f.lab.decide(token,r.approve,p.reviewId,'approve');
+    await assert.rejects(f.lab.inspectPinnedSynthetic(p.reviewId,{...ref,file_id:'wrong'},t.transport),deny);
+    await assert.rejects(f.lab.inspectPinnedSynthetic(p.reviewId,ref,t.transport),deny);
+    assert.deepEqual(t.calls,{dns:0,open:0,close:0});
+  }finally{f.cleanup();}
+});
+test('owner logout aborts pending pinned DNS and prevents HTTPS',async()=>{
+  const f=setup();try{
+    const p=await approved(f),t=pinned();
+    let ready:()=>void=()=>{};const started=new Promise<void>(r=>{ready=r;});
+    let aborted=false;
+    const transport:PdfTransport={...t.transport,resolve4(_host,signal){
+      return new Promise((_resolve,reject)=>{signal.addEventListener('abort',()=>{aborted=true;reject(Error('aborted'));},{once:true});ready();});
+    }};
+    const pending=f.lab.inspectPinnedSynthetic(p.id,ref,transport);
+    await started;
+    const c=f.sessions.issue(p.token,{purpose:'logout'});assert.equal(f.sessions.logout(p.token,c),true);
+    await assert.rejects(pending,deny);assert.equal(aborted,true);assert.equal(t.calls.open,0);
+  }finally{f.cleanup();}
+});
+test('owner reviewed digest mismatch cannot produce receipt or retry',async()=>{
+  const f=setup();try{
+    const p=f.lab.prepareSynthetic(ref,'a'.repeat(64),2000),token=await f.sessions.login(password);assert.ok(token);
+    const r=f.lab.review(token,p.reviewId);f.lab.decide(token,r.approve,p.reviewId,'approve');
+    const t=pinned();
+    await assert.rejects(f.lab.inspectPinnedSynthetic(p.reviewId,ref,t.transport),deny);
+    await assert.rejects(f.lab.inspectPinnedSynthetic(p.reviewId,ref,t.transport),deny);
+    assert.deepEqual(t.calls,{dns:1,open:1,close:1});
   }finally{f.cleanup();}
 });

@@ -1,10 +1,12 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Offline owner-review adapter. Trusted harness supplies fixture and independent digest.
 // No MCP tool, HTTP route, real permit, network, storage or commercial approval.
-import {createHmac,randomBytes} from 'node:crypto';
+import {createHash,createHmac,randomBytes} from 'node:crypto';
 import {OwnerSessions} from './owner-review-session.ts';
 import {EpochFencedPdfLab} from './pdf-epoch-fenced-lab.ts';
 import {inspectSyntheticPdfReply} from './pdf-synthetic-integration-lab.ts';
+import {runAuthorizedSyntheticBytes} from './pdf-synthetic-transport-lab.ts';
+import type {PdfTransport} from './chatgpt-pdf-download.ts';
 import {pdfReferenceSchema,parsePdfReferenceUrl} from './pdf-reference-only.ts';
 const deny=()=>Error('PDF owner laboratory review rejected.');
 const hex=/^[a-f0-9]{64}$/;
@@ -12,7 +14,7 @@ type Pdf=Readonly<ReturnType<typeof pdfReferenceSchema.parse>>;
 type Plan=Readonly<{reviewId:string;commitment:string;reference:Pdf;host:string;expectedSha256:string;expiresAt:number}>;
 type Ledger=Pick<EpochFencedPdfLab,'issueSynthetic'|'consumeSynthetic'>;
 type Lease=ReturnType<OwnerSessions['capturePdfLabSession']>;
-type Issued=Readonly<{reviewId:string;nonce:string;binding:Parameters<Ledger['consumeSynthetic']>[2];review:Parameters<Ledger['consumeSynthetic']>[3];lease:Lease}>;
+type Issued=Readonly<{reviewId:string;reference:Pdf;nonce:string;binding:Parameters<Ledger['consumeSynthetic']>[2];review:Parameters<Ledger['consumeSynthetic']>[3];lease:Lease}>;
 type Reply=Parameters<typeof inspectSyntheticPdfReply>[5];
 export class PdfOwnerReviewLab{
   readonly #sessions:OwnerSessions;
@@ -64,24 +66,50 @@ export class PdfOwnerReviewLab{
       const binding={subject:'synthetic-owner',session:p.reviewId};
       const review={reviewed:true as const,host:p.host,expectedSha256:p.expectedSha256,expiresAt:Math.min(p.expiresAt,lease.deadline)};
       const nonce=this.#ledger.issueSynthetic(p.reference,binding,review);
-      this.#issued=Object.freeze({reviewId:p.reviewId,nonce,binding,review,lease});
+      this.#issued=Object.freeze({reviewId:p.reviewId,reference:p.reference,nonce,binding,review,lease});
       // No nonce, binding or credentials leave this private adapter.
       return {decision:'approve',syntheticOnly:true,reviewId:p.reviewId,expiresAt:review.expiresAt} as const;
     }catch{throw deny();}
   }
-  // Trusted in-process consumer only; no public route or network. An opaque review ID
-  // is not a bearer credential. A production consumer must be independently authenticated.
+  #take(reviewId:string){
+    const p=this.#issued;
+    if(this.#closed||!p||p.reviewId!==reviewId)throw deny();
+    this.#issued=undefined;
+    return p;
+  }
+  // Trusted in-process consumer only; opaque review ID is not a bearer credential.
   async inspect(reviewId:string,reference:unknown,reply:Reply){
     try{
-      const p=this.#issued;
-      if(this.#closed||!p||p.reviewId!==reviewId)throw deny();
-      // Drop the private handoff before any asynchronous work. No retry.
-      this.#issued=undefined;
+      const p=this.#take(reviewId);
       const active=()=>!this.#closed&&p.lease.active();
       if(!active())throw deny();
       const result=await inspectSyntheticPdfReply(this.#ledger,p.nonce,reference,p.binding,p.review,typeof reply==='function'?reply:async()=>reply,this.#clock,active);
       if(!active())throw deny();
       return result;
     }catch{throw deny();}
+  }
+  // Offline integration with the pinned transport algorithm. Inject only a trusted fake
+  // transport; no real Node transport, public route, gateway or worker registration.
+  async inspectPinnedSynthetic(reviewId:string,reference:unknown,transport:PdfTransport){
+    let bytes:Buffer|undefined;
+    try{
+      const p=this.#take(reviewId);
+      const active=()=>!this.#closed&&p.lease.active();
+      if(!active())throw deny();
+      // Commit nonce consumption before importing or invoking the transport.
+      if(!this.#ledger.consumeSynthetic(p.nonce,reference,p.binding,p.review).labMatch)throw deny();
+      bytes=await runAuthorizedSyntheticBytes(async(signal,check)=>{
+        const {retrievePdfWithTransport}=await import('./chatgpt-pdf-download.ts');
+        check();
+        const result=await retrievePdfWithTransport(p.reference.download_url,{host:p.review.host,expiresAt:p.review.expiresAt},p.reference.mime_type,transport,signal,p.review.expectedSha256,this.#clock);
+        return result.bytes;
+      },active,p.review.expiresAt,this.#clock);
+      if(!active()||this.#clock()>=p.review.expiresAt)throw deny();
+      const sha256=createHash('sha256').update(bytes).digest('hex');
+      if(sha256!==p.review.expectedSha256)throw deny();
+      return {syntheticIntegrityVerified:true,size:bytes.length,sha256,mime:'application/pdf',
+        destinationApproved:false,provenanceVerified:false,bytesRetrieved:false,attachmentStored:false,approvalCreated:false,sent:false} as const;
+    }catch{throw deny();}
+    finally{bytes?.fill(0);}
   }
 }
