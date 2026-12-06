@@ -54,3 +54,21 @@ test('real loopback SDK transport exposes status only and rechecks every request
     const revoked=await request('tools/list',{},5);assert.equal(revoked.status,401);
   }finally{server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
 });
+
+test('opt-in PDF reference diagnostic advertises host file parameter but never downloads',async()=>{
+  const policy=createResourcePolicy(config,async()=>valid,()=>now);
+  const server=makeStatusLab(policy,undefined,undefined,undefined,true).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/mcp/mail-manager';
+  const headers={authorization:'Bearer fixture','content-type':'application/json',accept:'application/json, text/event-stream'};
+  const call=(method:string,params:unknown)=>fetch(url,{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+  try{
+    const list=await (await call('tools/list',{})).text();
+    assert.match(list,/mail_check_pdf_reference/);assert.match(list,/openai\/fileParams/);
+    const args={pdf:{download_url:'https://files.example.invalid/test?sig=DO_NOT_ECHO',file_id:'fixture-secret-id',mime_type:'application/pdf'}};
+    const result=await (await call('tools/call',{name:'mail_check_pdf_reference',arguments:args})).text();
+    assert.match(result,/referenceReceived/);assert.match(result,/bytesRetrieved/);assert.doesNotMatch(result,/DO_NOT_ECHO|fixture-secret-id/);
+    const rejected=await (await call('tools/call',{name:'mail_check_pdf_reference',arguments:{pdf:{...args.pdf,download_url:'http://127.0.0.1/'}}})).text();
+    assert.match(rejected,/isError/);
+  }finally{server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
+});

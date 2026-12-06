@@ -1,0 +1,9 @@
+# Phase 11A — ChatGPT PDF reference and bounded download candidate
+
+Phase 10 restricted text approval is enabled and negative production gates are certified; positive approval of an eligible draft and boot persistence remain open. No actual commercial approval or sending in this phase.
+
+Reuse the proven Social Media Manager fileParams pattern, not its credentials, socket, permissions or deployment. The Mail Manager candidate mail_check_pdf_reference accepts exactly the host-provided pdf reference (download_url, file_id, optional MIME/name), returns only shape/declared-type status, never echoes URL, ID or name. Reference-only diagnostic is opt-in in makeStatusLab's fifth argument; no production caller enables it, no OAuth scope or gateway installer changed. No default trusted host.
+
+Separate offline download core uses a private permit with exact DNS name and expiry at most 15 minutes; canonical HTTPS URL, IPv4 only, every A record public, pinned destination and original TLS certificate/SNI, no redirects/proxies/cookies/authorization, 12s absolute timeout and 4s socket timeout, 5 MiB limit, exact application/pdf, no compressed or partial responses, duplicate critical header rejection, size and SHA-256. PDF signature and final EOF are superficial sanity checks, not malware or full PDF validation. Strict MIME may reject legitimate generic octet-stream downloads; inspect a real diagnostic before any narrow compatibility adjustment. No URL/bytes are stored, no default destination or live download authorized. Core is not called by MCP. Only synthetic tests.
+
+Next: dedicated egress-constrained worker and socket, short-lived owner-reviewed host permit, digest-only synthetic file pilot via actual ChatGPT host file parameter; then secure staging bound to exact draft, attachment preview, approval manifest and explicit send separately. Do not mix with SMM runtime. No real file retrieval, deployment, actual approval, or email. CI pending.

@@ -9,12 +9,15 @@ import {registerMailboxReads,type MailboxReads} from './mailbox-read-tools.ts';
 import {registerLedgerReads,type LedgerReads} from './ledger-read-tools.ts';
 import {registerCrmPrepare,type CrmPrepare} from './crm-prepare-tool.ts';
 
-export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:LedgerReads,prepare?:CrmPrepare){
+import {registerPdfReference} from './pdf-reference-tool.ts';
+
+export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:LedgerReads,prepare?:CrmPrepare,pdfReference=false){
   if(prepare&&!policy.metadata().scopes_supported.includes('mail:prepare'))throw Error('Preparation scope disabled');
   const makeHandler=(write:boolean)=>createMcpHandler(()=>{
     const mcp=new McpServer({name:'mail-manager-connection',version:'0.1.0'});
     mcp.registerTool('mail_get_status',{description:'Verify authenticated connection only. No mailbox or sending access.',inputSchema:z.strictObject({}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},_meta:{securitySchemes:[{type:'oauth2',scopes:['mail:read']}]}},
       async()=>({content:[{type:'text' as const,text:JSON.stringify({service:'mail-manager',mode:'connection-check',mailboxAccess:!!reads,sendingEnabled:false})}]}));
+    if(pdfReference)registerPdfReference(mcp);
     if(reads)registerMailboxReads(mcp,reads);
     if(ledger)registerLedgerReads(mcp,ledger);
     if(prepare)registerCrmPrepare(mcp,write?{prepare}:{challenge:'Bearer resource_metadata="'+policy.metadataUrl+'", error="insufficient_scope", error_description="Authorize CRM draft preparation", scope="mail:read mail:prepare"'});
