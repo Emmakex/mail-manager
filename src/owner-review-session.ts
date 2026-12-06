@@ -91,6 +91,15 @@ export class OwnerSessions{
     const [reject,approve]=this.#issue(token,actions,expiresAt);
     return {reject,approve:approvalAvailable?approve:undefined};
   }
+  // Private in-process lease: no cookie/token is exported to a worker.
+  capturePdfLabSession(token:unknown){
+    const session=this.#get(token),issuedAt=this.#now();
+    if(!session||!Number.isSafeInteger(issuedAt)||issuedAt<0||issuedAt>=session.deadline)throw Error('Owner action unavailable');
+    return Object.freeze({deadline:session.deadline,active:()=>{
+      const now=this.#now();
+      return this.#session===session&&Number.isSafeInteger(now)&&now>=issuedAt&&now<session.deadline;
+    }});
+  }
   // Offline PDF laboratory only. No browser route or live permission is added.
   issuePdfLabReview(token:unknown,ref:{reviewId:string;commitment:string},expiresAt:number){
     const actions:OwnerAction[]=[{...ref,purpose:'pdf-lab-decide',decision:'reject'},{...ref,purpose:'pdf-lab-decide',decision:'approve'}];

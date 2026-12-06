@@ -4,11 +4,15 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
 import {OwnerSessions} from '../src/owner-review-session.ts';
 import {EpochFencedPdfLab,initializePdfEpochAnchor} from '../src/pdf-epoch-fenced-lab.ts';
 import {PdfOwnerReviewLab} from '../src/pdf-owner-review-lab.ts';
-const password='a'.repeat(64),digest='b'.repeat(64);
+const fixture=Buffer.from('%PDF-1.7\nSynthetic owner fixture\n%%EOF\n');
+const password='a'.repeat(64),digest=createHash('sha256').update(fixture).digest('hex');
+function response(onRead=()=>{}){
+  return {status:200,headers:{'content-type':'application/pdf'},body:(async function*(){onRead();yield fixture;})()};
+}
 const ref={download_url:'https://fixture.example.test/a?sig=synthetic-secret',file_id:'fixture-id',mime_type:'application/pdf'};
 const deny=/^Error: PDF owner laboratory review rejected\.$/;
 function setup(){
@@ -32,9 +36,10 @@ test('independent login and exact owner decision issue one synthetic nonce',asyn
     const result=f.lab.decide(token,r.approve,p.reviewId,'approve');
     assert.equal(result.decision,'approve');
     if(result.decision!=='approve')throw Error('expected approval');
-    assert.equal(f.store.consumeSynthetic(result.nonce,ref,result.binding,result.review).labMatch,true);
+    assert.ok(!('nonce' in result)&&!('binding' in result));
+    assert.equal((await f.lab.inspect(result.reviewId,ref,response())).syntheticIntegrityVerified,true);
     assert.throws(()=>f.lab.decide(token,r.approve,p.reviewId,'approve'),deny);
-    assert.throws(()=>f.store.consumeSynthetic(result.nonce,ref,result.binding,result.review));
+    await assert.rejects(f.lab.inspect(result.reviewId,ref,response()),deny);
   }finally{f.cleanup();}
 });
 test('reject invalidates approval and does not issue nonce',async()=>{
@@ -80,7 +85,7 @@ test('draft approval CSRF cannot authorize PDF; PDF CSRF cannot approve draft',a
 test('ledger failure consumes owner decision without retry',async()=>{
   const sessions=new OwnerSessions(async p=>p===password,()=>1000);
   let calls=0;
-  const lab=new PdfOwnerReviewLab(sessions,{issueSynthetic(){calls++;throw Error('synthetic failure');}},()=>1000);
+  const lab=new PdfOwnerReviewLab(sessions,{issueSynthetic(){calls++;throw Error('synthetic failure');},consumeSynthetic(){throw Error('unexpected consume');}},()=>1000);
   try{
     const p=lab.prepareSynthetic(ref,digest,2000),t=await sessions.login(password);assert.ok(t);
     const r=lab.review(t,p.reviewId);
@@ -88,4 +93,59 @@ test('ledger failure consumes owner decision without retry',async()=>{
     assert.throws(()=>lab.decide(t,r.approve,p.reviewId,'approve'),deny);
     assert.equal(calls,1);
   }finally{lab.close();}
+});
+
+async function approved(f:ReturnType<typeof setup>){
+  const p=f.prepare(),token=await f.sessions.login(password);assert.ok(token);
+  const r=f.lab.review(token,p.reviewId),result=f.lab.decide(token,r.approve,p.reviewId,'approve');
+  assert.equal(result.decision,'approve');
+  return {id:p.reviewId,token};
+}
+test('logout after approval prevents any synthetic read',async()=>{
+  const f=setup();try{
+    const p=await approved(f);
+    const c=f.sessions.issue(p.token,{purpose:'logout'});assert.equal(f.sessions.logout(p.token,c),true);
+    let reads=0;
+    await assert.rejects(f.lab.inspect(p.id,ref,response(()=>reads++)),deny);
+    assert.equal(reads,0);
+    await assert.rejects(f.lab.inspect(p.id,ref,response(()=>reads++)),deny);
+    assert.equal(reads,0);
+  }finally{f.cleanup();}
+});
+test('new login after approval invalidates old private handoff',async()=>{
+  const f=setup();try{
+    const p=await approved(f);assert.ok(await f.sessions.login(password));
+    let reads=0;await assert.rejects(f.lab.inspect(p.id,ref,response(()=>reads++)),deny);assert.equal(reads,0);
+  }finally{f.cleanup();}
+});
+test('logout during synthetic read suppresses successful result and retry',async()=>{
+  const f=setup();try{
+    const p=await approved(f);
+    const c=f.sessions.issue(p.token,{purpose:'logout'});
+    await assert.rejects(f.lab.inspect(p.id,ref,response(()=>{assert.equal(f.sessions.logout(p.token,c),true);})),deny);
+    await assert.rejects(f.lab.inspect(p.id,ref,response()),deny);
+  }finally{f.cleanup();}
+});
+test('new review invalidates prior issued handoff and concurrent requests read only once',async()=>{
+  const f=setup();try{
+    const old=await approved(f),next=f.prepare();
+    let reads=0;await assert.rejects(f.lab.inspect(old.id,ref,response(()=>reads++)),deny);
+    const r=f.lab.review(old.token,next.reviewId);
+    f.lab.decide(old.token,r.approve,next.reviewId,'approve');
+    const results=await Promise.allSettled(Array.from({length:4},()=>f.lab.inspect(next.reviewId,ref,response(()=>reads++))));
+    assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.equal(reads,1);
+  }finally{f.cleanup();}
+});
+test('session deadline caps permit even when requested review ends later',async()=>{
+  const f=setup();try{
+    const t=await f.sessions.login(password);assert.ok(t);
+    f.advance(590000);
+    const p=f.lab.prepareSynthetic(ref,digest,700000),r=f.lab.review(t,p.reviewId);
+    const a=f.lab.decide(t,r.approve,p.reviewId,'approve');
+    assert.equal(a.decision,'approve');
+    if(a.decision!=='approve')throw Error('unexpected denial');
+    assert.equal(a.expiresAt,601000);
+    f.advance(10000);let reads=0;
+    await assert.rejects(f.lab.inspect(p.reviewId,ref,response(()=>reads++)),deny);assert.equal(reads,0);
+  }finally{f.cleanup();}
 });
