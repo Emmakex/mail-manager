@@ -43,14 +43,16 @@ export class PdfReferenceIntakeLab{
   }
   close(){this.#closed=true;this.#armed=undefined;this.#key.fill(0);}
 }
-export function registerPdfIntakeLab(mcp:McpServer,intake:Pick<PdfReferenceIntakeLab,'acceptSynthetic'>){
+export type PdfIntakeReceipt=ReturnType<PdfReferenceIntakeLab['acceptSynthetic']>;
+export type PdfIntakeAdapter={acceptSynthetic:(raw:unknown)=>PdfIntakeReceipt|Promise<PdfIntakeReceipt>};
+export function registerPdfIntakeLab(mcp:McpServer,intake:PdfIntakeAdapter){
   mcp.registerTool('mail_prepare_pdf_review_lab',{
     description:'Synthetic-only reference intake for a privately pre-armed exact test fixture. No live hosts, download, commercial approval or sending. Do not retry. The owner must review independently.',
     inputSchema:z.strictObject({pdf:pdfReferenceSchema}),
     annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},
     _meta:{'openai/fileParams':['pdf'],securitySchemes:[{type:'oauth2',scopes:['mail:read']}]}
   },async({pdf})=>{
-    try{return {content:[{type:'text' as const,text:JSON.stringify(intake.acceptSynthetic(pdf))}]};}
+    try{return {content:[{type:'text' as const,text:JSON.stringify(await intake.acceptSynthetic(pdf))}]};}
     catch{return {isError:true,content:[{type:'text' as const,text:'PDF laboratory intake unavailable.'}]};}
   });
 }
