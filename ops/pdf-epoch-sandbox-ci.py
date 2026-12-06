@@ -25,6 +25,14 @@ with a,b:
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)/"fixture";p.write_bytes(b"synthetic");assert p.read_bytes()==b"synthetic"
 print("PDF_EPOCH_CI_PRIVILEGE_MOUNTS_IP_DENIAL_OK",flush=True)
+# Public, empty-input startup control: no reference, key, nonce or document is passed.
+empty=subprocess.run(["node",str(root/"test/fixtures/pdf-epoch-worker.ts")],input=b"",stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=root,timeout=10)
+if empty.returncode!=1 or empty.stdout!=b'{"error":"PDF synthetic worker rejected."}':
+    print("PDF_EPOCH_EMPTY_STARTUP_FAILED",flush=True)
+    # Empty-input diagnostic only; bounded runtime stderr, no secret-bearing request.
+    print(repr(empty.stderr[:2000]),flush=True)
+    raise SystemExit("EMPTY_WORKER_STARTUP_CONTROL_FAILED")
+print("PDF_EPOCH_EMPTY_STARTUP_CONTROL_OK",flush=True)
 subprocess.run([sys.executable,"-I","-B",str(root/"ops/test_pdf_epoch_synthetic_broker.py"),"-v"],cwd=root,check=True,timeout=40)
 subprocess.run(["node","--test",str(root/"test/pdf-epoch-worker.test.ts")],cwd=root,check=True,timeout=40)
 print("PDF_EPOCH_CI_SYNTHETIC_WORKER_OK",flush=True)

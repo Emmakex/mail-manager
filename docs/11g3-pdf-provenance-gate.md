@@ -131,3 +131,10 @@ Hosted Linux runner only: stage an explicit allowlist of synthetic worker source
 ### 11G.4-C3c — First CI failure and correction candidate
 
 CI 47659280496 (69f3a39, job 146112840429) confirmed unprivileged execution, zero effective capabilities, read-only mounts, AF_INET/AF_INET6 socket denial and positive Unix socket/temp-file controls. Two positive Python broker cases failed inside systemd; the generic broker denial concealed the underlying child failure. Full isolation certification is not granted. A likely cause is importing the network transport (including DNS initialization) in the synthetic worker; not yet confirmed. Extract the existing bounded collector unchanged into a transport-independent module, retain the downloader export for compatibility, stage only the collector in the no-network CI unit, preserve older pinned fixture staging, and expose fixed synthetic child failure classifications only on test assertion failure. No relaxation of systemd policy, no live download, no production deployment. New CI pending.
+
+
+### 11G.4-C3c — Second CI failure and startup diagnostic
+
+CI 47659902651 (4f129d4, job 146114814790): all 134 Node tests passed outside the sandbox, effective isolation probe passed again, but the same two positive broker cases failed in the sandbox. The worker returned exit 1 classified OTHER rather than a known generic application denial. The collector separation alone did not resolve the fault. The root cause is not confirmed.
+
+Correction candidate: the test-only worker reads and writes inherited file descriptors synchronously with a bounded 16 KiB request, rather than wrapping stdin/stdout as Node streams. Add an empty-input worker startup control with no reference/key/nonce, bounded stderr only for that empty control, and fixed error-code classification for synthetic requests. Assert generic application denial in replay/mismatch negative tests to distinguish true denial from startup failure. No change to sandbox policies, live gateway or production worker; no actual transfer. CI pending.

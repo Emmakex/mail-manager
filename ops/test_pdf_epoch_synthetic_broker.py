@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 """No external network; real Unix peer/frame and separate Node synthetic worker."""
-import os,json,struct,socket,threading,unittest,subprocess,tempfile,hashlib
+import os,json,struct,socket,threading,unittest,subprocess,tempfile,hashlib,re
 from pathlib import Path
 import importlib.util
 ROOT=Path(__file__).resolve().parents[1]
@@ -45,7 +45,9 @@ class EpochBrokerTest(unittest.TestCase):
             elif b"uv_" in p.stderr or b"c-ares" in p.stderr:kind="RUNTIME_INIT"
             elif p.stdout==b'{"error":"PDF synthetic worker rejected."}':kind="EXPECTED_GENERIC_DENIAL"
             else:kind="OTHER"
-            self.last_worker_failure=(p.returncode,kind)
+            # Only fixed runtime error tokens; never copy stderr or input.
+            codes=tuple(sorted(set(x.decode("ascii") for x in re.findall(rb"\b(?:ERR_[A-Z0-9_]{2,64}|EACCES|EPERM|EINVAL|EAFNOSUPPORT|EBADF|ENOENT|EPIPE|EAGAIN)\b",p.stderr[:8192]))))
+            self.last_worker_failure=(p.returncode,kind,codes)
             raise ValueError("worker failed")
         if not 0<len(p.stdout)<=4096:raise ValueError("size")
         return json.loads(p.stdout)
@@ -79,6 +81,7 @@ class EpochBrokerTest(unittest.TestCase):
         for secret in (self.payload["nonce"],self.payload["master"],"synthetic-secret","fixture-id"):
             self.assertNotIn(secret,json.dumps(result))
         self.assertFalse(self.invoke(self.wire())["ok"])
+        self.assertEqual(self.last_worker_failure[:2],(1,"EXPECTED_GENERIC_DENIAL"))
         self.assertEqual(self.calls,2)
     def test_invalid_peer_and_frame_never_call_worker(self):
         for wire,uid in ((self.wire(),os.getuid()+1),(self.wire()+b"x",os.getuid()),(struct.pack("!I",16385),os.getuid()),(struct.pack("!I",100)+b"x",os.getuid())):
@@ -88,7 +91,9 @@ class EpochBrokerTest(unittest.TestCase):
     def test_bound_reference_mismatch_burns_nonce(self):
         p={**self.payload,"reference":{**self.payload["reference"],"file_id":"different"}}
         self.assertFalse(self.invoke(self.wire(p))["ok"])
+        self.assertEqual(self.last_worker_failure[:2],(1,"EXPECTED_GENERIC_DENIAL"))
         self.assertFalse(self.invoke(self.wire())["ok"])
+        self.assertEqual(self.last_worker_failure[:2],(1,"EXPECTED_GENERIC_DENIAL"))
     def test_invalid_worker_receipts_are_rejected(self):
         good={"syntheticIntegrityVerified":True,"size":len(FIXTURE),"sha256":EXPECTED,"mime":"application/pdf",**{k:False for k in broker._FALSE}}
         for result in ({**good,"bytesRetrieved":True},{**good,"sent":True},{**good,"sha256":"bad"},{**good,"secret":"synthetic-secret"},{**good,"size":True}):
