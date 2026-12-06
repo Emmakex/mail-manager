@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {OwnerIngress,ownerSource} from '../src/owner-ingress.ts';
 test('exact source parsing and canonical IPv6 subnet quota',()=>{
   assert.equal(ownerSource('192.0.2.1'),'192.0.2.1');
+  assert.equal(ownerSource('::ffff:192.0.2.1'),'192.0.2.1');
+  assert.equal(ownerSource('::ffff:c000:201'),'192.0.2.1');
   assert.equal(ownerSource('2001:db8:1:2::1'),ownerSource('2001:0db8:0001:0002::abcd'));
   assert.notEqual(ownerSource('2001:db8:1:2::1'),ownerSource('2001:db8:1:3::1'));
   for(const x of [undefined,'','192.0.2.1, 198.51.100.1','fe80::1%eth0','127.0.0.1:12','example.invalid'])assert.equal(ownerSource(x),undefined);

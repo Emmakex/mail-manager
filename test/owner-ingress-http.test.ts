@@ -12,12 +12,12 @@ test('public ingress requires source, binds challenge, caps outstanding forms an
   const ledger=new Outbox(':memory:'),store=new DatabaseSync(':memory:');
   const plans=new OwnerReviewPlans(store,ledger.db),sessions=new OwnerSessions(async()=>true);
   const server=makeOwnerReviewHttp(sessions,plans,Date.now,undefined,true).listen(0,'127.0.0.1');
-  await once(server,'listening');const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+  await once(server,'listening');const addr=server.address();assert.ok(addr&&typeof addr!=='string');const port=addr.port;
   const id='12345678-1234-4234-8234-123456789abc',path='/owner/review?draftId='+id;
   function call(source?:string,cookie?:string,fields?:Record<string,string>){
     const body=fields?new URLSearchParams(fields).toString():undefined;
     return new Promise<{status:number;cookie:string;body:string}>((resolve,reject)=>{
-      const req=request({hostname:'127.0.0.1',port:addr.port,path:fields?'/owner/login':path,method:fields?'POST':'GET',headers:{
+      const req=request({hostname:'127.0.0.1',port,path:fields?'/owner/login':path,method:fields?'POST':'GET',headers:{
         Host:new URL(OWNER_ORIGIN).host,...(source?{'X-Mail-Owner-Client-IP':source}:{}),...(cookie?{Cookie:cookie}:{}),
         ...(body?{Origin:OWNER_ORIGIN,'Content-Type':'application/x-www-form-urlencoded','Content-Length':String(Buffer.byteLength(body))}:{})
       }},res=>{let text='';res.setEncoding('utf8');res.on('data',v=>text+=v);res.on('end',()=>resolve({status:res.statusCode!,cookie:res.headers['set-cookie']?.[0]?.split(';')[0]??'',body:text}));});

@@ -10,6 +10,9 @@ export function ownerSource(value:unknown):string|undefined{
     const family=isIP(value)===4?'ipv4':'ipv6';
     const addr=new SocketAddress({address:value,family}).address;
     if(family==='ipv6'){
+      // inet_ntop can return IPv4-mapped addresses in dotted notation.
+      const mapped=addr.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+      if(mapped&&isIP(mapped[1])===4)return mapped[1];
       // Group IPv6 addresses by /64 to limit trivial address rotation.
       // SocketAddress canonicalizes; expand compressed groups first.
       const [left,right]=addr.split('::');
