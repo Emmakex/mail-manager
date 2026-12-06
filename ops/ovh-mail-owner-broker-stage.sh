@@ -57,7 +57,13 @@ sudo cmp "$WORK/expected" "$SYSTEM/mail-owner-web.service.d/92-edge-source.conf"
 test "$(id -Gn mail-manager-owner)" = mail-manager-owner
 test "$(getent group mail-manager-owner | cut -d: -f4)" = ''
 test -z "$(sudo find "$DEST/current" \( -type l -o ! -user root -o -perm /022 \) -print -quit)"
-for u in "$SOCKET" "$TEMPLATE";do test "$(systemctl show "$u" -p LoadState --value)" = not-found;done
+# systemctl show requires a concrete instance, not a template name.
+test "$(systemctl show "$SOCKET" -p LoadState --value)" = not-found
+systemctl list-unit-files --no-legend --no-pager > "$WORK/unit-files"
+test -z "$(awk '$1 ~ /^mail-owner-approval@.*\.service$/ {print $1}' "$WORK/unit-files")"
+systemctl list-units --all --no-legend --no-pager 'mail-owner-approval@*.service' > "$WORK/instances"
+test ! -s "$WORK/instances" || test -z "$(awk '$1 ~ /^mail-owner-approval@.*\.service$/ || $2 ~ /^mail-owner-approval@.*\.service$/ {print}' "$WORK/instances")"
+echo NO_EXISTING_APPROVAL_TEMPLATE_OR_INSTANCE_OK
 for p in "$SYSTEM/$SOCKET" "$SYSTEM/$TEMPLATE" "$SYSTEM/$SOCKET.d" "$SYSTEM/$TEMPLATE.d" /run/mail-owner-approval.sock "$DEST/current/ops" "$DEST/current/src/owner-approval-reconciliation.ts";do sudo test ! -e "$p";sudo test ! -L "$p";done
 test "$(sudo stat -c '%F:%a:%U:%G' /etc/mail-manager/reviewed)" = directory:750:root:mail-manager
 for f in owner-credential.ts owner-review-session.ts owner-review-ui.ts owner-review-plans.ts owner-draft-reader.ts owner-draft-worker.ts owner-login-budget.ts owner-approval-client.ts owner-approval-publisher.ts outbox.ts reviewed-send.ts;do
