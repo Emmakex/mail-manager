@@ -19,9 +19,9 @@ sudo -v
 services=(mail-manager-oauth-gateway.service mail-owner-web.service mail-owner-approval.socket mail-manager-remote.service mail-manager-ledger-wal.service mail-crm-status.timer mail-crm-prepare.socket)
 snapshot(){
   for s in "${services[@]}";do
-    systemctl is-active --quiet "$s"
+    systemctl is-active --quiet "$s" || return 1
     printf '%s\n' "$s"
-    systemctl show "$s" -p ActiveState -p MainPID -p ActiveEnterTimestampMonotonic -p WorkingDirectory
+    systemctl show "$s" -p ActiveState -p MainPID -p ActiveEnterTimestampMonotonic -p WorkingDirectory || return 1
   done
 }
 BEFORE="$(snapshot)"
@@ -77,16 +77,24 @@ ROLLBACK="$NAME-rollback"
 cleanup(){
   local rc=$?
   trap - EXIT INT TERM
+  local cleaned=1
   if sudo test -f "$STAGE/rollback.sh";then
-    sudo bash "$STAGE/rollback.sh" || rc=1
+    sudo bash "$STAGE/rollback.sh" || cleaned=0
   else
-    sudo rm -rf -- "$STAGE" || rc=1
+    sudo rm -rf -- "$STAGE" || cleaned=0
   fi
-  sudo systemctl stop "$ROLLBACK.timer" >/dev/null 2>&1 || true
-  sudo systemctl reset-failed "$ROLLBACK.service" "$ROLLBACK.timer" >/dev/null 2>&1 || true
+  if [ "$cleaned" = 1 ];then
+    sudo systemctl stop "$ROLLBACK.timer" >/dev/null 2>&1 || true
+    sudo systemctl reset-failed "$ROLLBACK.service" "$ROLLBACK.timer" >/dev/null 2>&1 || true
+  else
+    echo PDF_OVH_CLEANUP_REQUIRED >&2
+    rc=1
+  fi
   rm -rf -- "$WORK"
   if [ "$rc" = 0 ];then
-    test "$(snapshot)" = "$BEFORE" || rc=1
+    local after
+    after="$(snapshot)" || rc=1
+    test "$after" = "$BEFORE" || rc=1
     test ! -e "$STAGE" || rc=1
     test ! -e "/run/systemd/system/$SOCKET" || rc=1
     test ! -e "/run/systemd/system/$SERVICE" || rc=1
