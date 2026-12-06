@@ -66,7 +66,8 @@ def replace(old,new):
     assert s.count(old)==1
     s=s.replace(old,new)
 replace("User=mail-pdf-digest\nGroup=mail-pdf-digest","DynamicUser=yes\nUser=mail-pdf-digest-lab")
-replace("WorkingDirectory=/opt/mail-pdf-digest/current","WorkingDirectory="+lab)
+replace("WorkingDirectory=/opt/mail-pdf-digest/current","WorkingDirectory="+lab+"\nReadOnlyPaths="+lab)
+assert "ProtectSystem=strict\n" in s and ("ReadOnlyPaths="+lab+"\n") in s
 replace("LoadCredential=permit.json:/etc/mail-pdf-digest/permit.json","LoadCredential=permit.json:"+lab+"/permit.json")
 replace("ExecStart=/usr/bin/python3 -I -B /opt/mail-pdf-digest/current/ops/pdf-digest-broker.py","ExecStart=/usr/bin/python3 -I -B "+lab+"/probe.py")
 assert "IPAddressDeny=any\n" in s and "Environment=MAIL_PDF_DIGEST_ENABLED=0\n" in s
