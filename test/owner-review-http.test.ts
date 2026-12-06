@@ -36,6 +36,9 @@ test('actual loopback HTTP owner flow: login, exact preview, reject, no approval
     const path='/owner/review?draftId='+draft.id;
     assert.equal((await call(path,undefined,{Host:'foreign.invalid'})).status,403);
     assert.equal((await call(path,undefined,{Authorization:'Bearer fixture'})).status,403);
+    const attributed=await call(path+'&utm_source=chatgpt.com');
+    assert.equal(attributed.status,303);assert.equal(attributed.location,path);
+    assert.equal((await call(path+'&extra=1')).status,400);
     const login=await call(path);assert.equal(login.status,200);assert.doesNotMatch(login.body,/recipient@example.invalid/);
     assert.match(login.body,/lang="es"/);assert.match(login.csp!,/frame-ancestors 'none'/);assert.match(login.cache!,/no-store/);assert.equal(login.referrer,'same-origin');
     const credentials={draftId:draft.id,csrf:csrf(login.body),password:secret},pre=cookie(login.cookies[0]);
