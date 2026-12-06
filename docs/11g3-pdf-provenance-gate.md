@@ -82,3 +82,14 @@ SQLite persists only HMAC commitments, nonce hashes and time metadata. Consumpti
 The new pdf-synthetic-integration-lab module consumes a durable synthetic authorization before collecting a local synthetic response. It reuses the bounded response collector, compares SHA-256 against the bound expected digest, checks expiry and clock regression before/after collection, returns only a redacted digest receipt, and never invokes the downloader. Six tests cover success, replay, pre-read denial, digest mismatch, malformed/redirect replies, time boundaries and stream failure. No network, actual PDF reference, provider attestation, production authorization, gateway registration or deployment. The fixture is synthetic PDF-like bytes, not a structurally validated PDF. Best-effort clearing does not guarantee all memory copies are erased. CI certification of this commit is pending.
 
 Remaining: independent restore/epoch policy, trusted issuer/session boundary, isolated broker/worker integration with transport controls and fault tests. Live binary pilot remains blocked and requires separate owner authorization.
+
+
+## 11G.4-C1 — Certification
+
+Commit 7c8da0943e172389eb2ed506d36476ff679c8f72, CI 47657005220, checks job 146105648145: 123 Node tests passed, zero failed/skipped; all six synthetic response tests passed. Production dependency audit reported zero vulnerabilities. Conditional issuer-lab job skipped.
+
+## 11G.4-C2 — Independent epoch fence candidate
+
+The synthetic wrapper derives a ledger key from an externally supplied lab master and an independently stored random epoch. Each synchronous operation obtains an anchor SQLite write transaction, derives the current key, opens the existing ledger, and closes it before releasing the anchor lock. Explicit rotation invalidates all older ledgers/nonces; a fresh ledger requires explicit initialization in an absent path. No migration of old pending authorizations. Five tests cover restored old snapshots after rotation, fresh ledger recovery, missing/wrong anchor, directory separation and stale wrapper instances.
+
+Recovery requirement: stop/quiesce all consumers; rotate the independently controlled anchor before allowing any restored ledger to be used; retire the restored authorization database and create a fresh one; require fresh review. The anchor must be outside the ledger backup/restore domain and protected by a trusted operator. This is a laboratory fence, not automatic rollback detection: restoring both stores or restoring the ledger without rotation can defeat the guarantee. Directory separation alone does not establish independent backup policy. No real key, issuer, gateway, transport or OVH configuration is installed. No claim of provider attestation. CI pending.
