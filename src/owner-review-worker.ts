@@ -24,6 +24,8 @@ function main(){
     const s=lstatSync(path);
     if(!s.isSocket()||s.uid!==0||s.gid!==gid||(s.mode&0o777)!==0o660)throw Error('Unsafe owner socket');
   }
+  const edge=process.env.MAIL_OWNER_EDGE_SOURCE_REQUIRED??'0';
+  if(edge!=='0'&&edge!=='1')throw Error('Invalid edge setting');
   stage='DRAFT_SOCKET';
   socket(OWNER_DRAFT_SOCKET);
   stage='APPROVAL_SOCKET';
@@ -56,7 +58,7 @@ function main(){
     const sessions=new OwnerSessions(p=>verifyOwnerPassword(verifier,p),Date.now,persistentOwnerLoginBudget(db));
     const plans=new RemoteOwnerReviewPlans(db,createOwnerDraftClient(),s=>sessions.authenticated(s));
     stage='HTTP_SETUP';
-    const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined);
+    const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined,edge==='1');
     let stopped=false;
     const stop=()=>{if(stopped)return;stopped=true;server.close(()=>db.close());server.closeAllConnections();};
     server.once('error',()=>{console.error('MAIL_OWNER_WEB_FAILED_STAGE=LISTEN');process.exitCode=1;stop();});

@@ -11,3 +11,7 @@ CI 47623868355: all 83 Node tests and issuer-lab passed, but Chromium's initial 
 
 
 CI 47624948808 checks succeeded: 83 Node tests, REAL_CHROMIUM_LOOPBACK_CDP_READY, REAL_HTTPS_BROWSER_ORIGIN_COOKIES_APPROVAL_LOGOUT_OK, SYNTHETIC_MANIFEST_ONLY_NO_EMAIL_SENT, npm audit zero vulnerabilities. Issuer-lab was still running when recorded. Added a narrow OVH upgrade pinned to the browser-certified 16946c7 source and exact installed 11192bf baseline. It compares all installed source modules, unchanged service unit and package lock, backs up the three changed modules, stops/starts only mail-owner-web.service, verifies same-origin policy, cookie/security headers, loopback and unauthenticated/wrong-Origin denial, unchanged public metadata and key hash. Rollback restores only these files and restarts the previous private worker. No approval or edge changes. In-memory sessions are invalidated by restart; no DB schema or commercial data change. This script remains pending CI and OVH execution. A real owner login on the actual HTTPS route, prelogin saturation protection, and final approval activation remain separate gates.
+
+## Private upgrade evidence — 2026-12-06
+
+CI 47625157391 completed successfully. Operator output confirms PRIVATE_WEB_ORIGIN_AND_UNAUTHENTICATED_APPROVAL_DENIED, PRIVATE_BROWSER_HARDENING_DEPLOYED, EXISTING_OWNER_KEY_PRESERVED, EXISTING_SERVICES_PRESERVED, APPROVAL_DISABLED, NO_PUBLIC_ROUTE, NO_EMAIL_SENT. Three web modules installed, other services unchanged. Backup retained. No actual owner login or commercial approval.

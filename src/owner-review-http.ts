@@ -6,6 +6,7 @@ import * as z from 'zod/v4';
 import {OwnerSessions,OWNER_ORIGIN,ownerPostAllowed,ownerCookie,clearOwnerCookie,readOwnerCookie} from './owner-review-session.ts';
 import type {OwnerReviewApi} from './owner-review-plans.ts';
 import {publicationReceiptSchema,type OwnerApprovalPublisher} from './owner-approval-client.ts';
+import {OwnerIngress,OWNER_CLIENT_HEADER} from './owner-ingress.ts';
 import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewLocation} from './owner-review-ui.ts';
 const uuid=z.uuid(),hex=z.string().regex(/^[a-f0-9]{64}$/);
 const HOST=new URL(OWNER_ORIGIN).host;
@@ -30,13 +31,19 @@ async function form(req:IncomingMessage,keys:string[]){
   if(total!==Number(raw))throw Error('Incomplete body');
   return exact(new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))),keys);
 }
-export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher){
-  const loginChallenges=new Map<string,{draftId:string;expires:number}>();
-  function loginForm(res:ServerResponse,draftId:string,failed=false){
+export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false){
+  const ingress=new OwnerIngress();
+  const loginChallenges=new Map<string,{draftId:string;expires:number;source:string}>();
+  function loginForm(res:ServerResponse,draftId:string,source:string,previous?:string,failed=false){
     for(const [k,v] of loginChallenges)if(v.expires<=now())loginChallenges.delete(k);
-    if(loginChallenges.size>=64){return html(res,429,resultPage('Acceso temporalmente limitado','Inténtalo más tarde.'));}
+    // Reload replaces the caller's own outstanding challenge. No cross-source eviction.
+    if(previous){const old=loginChallenges.get(hash(previous));if(old?.source===source)loginChallenges.delete(hash(previous));}
+    if(loginChallenges.size>=64||[...loginChallenges.values()].filter(v=>v.source===source).length>=2){
+      res.setHeader('Retry-After','60');
+      return html(res,429,resultPage('Acceso temporalmente limitado','Inténtalo más tarde.'));
+    }
     const csrf=randomBytes(32).toString('hex');
-    loginChallenges.set(hash(csrf),{draftId,expires:now()+300000});
+    loginChallenges.set(hash(csrf),{draftId,expires:now()+300000,source});
     res.setHeader('Set-Cookie',preCookie(csrf,300));return html(res,failed?401:200,loginPage(draftId,csrf,failed));
   }
   function html(res:ServerResponse,status:number,body:string){
@@ -51,18 +58,25 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
     const deny=(status:number)=>html(res,status,resultPage('Revisión no disponible','No se ha autorizado ni enviado ningún correo.'));
     void(async()=>{
       if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==HOST||req.headers.authorization!==undefined||req.headers['transfer-encoding']!==undefined)return deny(403);
-      for(const name of ['host','origin','cookie','content-type','content-length','authorization'])if((req.headersDistinct[name]?.length??0)>1)return deny(400);
+      for(const name of ['host','origin','cookie','content-type','content-length','authorization',OWNER_CLIENT_HEADER])if((req.headersDistinct[name]?.length??0)>1)return deny(400);
       if(!req.url||req.url.length>512||!req.url.startsWith('/owner/')||req.url.startsWith('//'))return deny(404);
       const url=new URL(req.url,OWNER_ORIGIN);
       if(url.origin!==OWNER_ORIGIN||url.hash)return deny(404);
       const token=readOwnerCookie(req.headers.cookie);
+      // The public bridge must replace this header with the actual socket peer.
+      // Local mode deliberately ignores forwarded hints. Neither mode treats IP as authentication.
+      const source=ingress.key(requireEdgeSource?req.headers[OWNER_CLIENT_HEADER]:'127.0.0.1');
+      if(!source)return deny(403);
+      if(requireEdgeSource&&!sessions.authenticated(token)&&!ingress.admit(source,now())){
+        res.setHeader('Retry-After','60');return deny(429);
+      }
       if(req.method==='GET'){
         if(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')return deny(400);
         if(req.headers.origin!==undefined&&req.headers.origin!==OWNER_ORIGIN)return deny(403);
         if(url.pathname==='/owner/review'){
           if(url.searchParams.has('draftId')){
             const draftId=uuid.parse(exact(url.searchParams,['draftId']).draftId);
-            if(!sessions.authenticated(token))return loginForm(res,draftId);
+            if(!sessions.authenticated(token))return loginForm(res,draftId,source,cookieValue(req.headers.cookie,PRELOGIN));
             return html(res,200,beginPage(draftId,sessions.issue(token,{purpose:'begin',draftId})));
           }
           const planId=hex.parse(exact(url.searchParams,['planId']).planId);
@@ -81,10 +95,10 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
         const ck=cookieValue(req.headers.cookie,PRELOGIN);
         if(!ck||!timingSafeEqual(Buffer.from(ck,'hex'),Buffer.from(csrf,'hex')))return deny(403);
         const key=hash(csrf),challenge=loginChallenges.get(key);
-        if(!challenge||challenge.expires<=now()||challenge.draftId!==draftId)return deny(403);
+        if(!challenge||challenge.expires<=now()||challenge.draftId!==draftId||challenge.source!==source)return deny(403);
         loginChallenges.delete(key);
         const authenticated=await sessions.login(data.password);
-        if(!authenticated)return loginForm(res,draftId,true);
+        if(!authenticated)return loginForm(res,draftId,source,undefined,true);
         res.setHeader('Set-Cookie',[ownerCookie(authenticated),preCookie('',0)]);
         return redirect(res,reviewLocation('draftId',draftId));
       }
