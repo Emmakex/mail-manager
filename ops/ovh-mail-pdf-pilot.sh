@@ -144,10 +144,23 @@ old(){
   "${GIT[@]}" show "$1:src/$2" > "$WORK/exact"
   cmp "$WORK/exact" "$3/src/$2"
 }
-old 761c76f38eaf32faa8e648cada8f1d4b87cadce7 oauth-gateway.ts "$GBASE"
-old 249c1e47b7d1b8065a99aeb7a451fe4aae6a9e2e oauth-status-lab.ts "$GBASE"
-for f in owner-review-worker.ts owner-review-http.ts;do old a6c7a54ee578929d3ce9730cee4a223669bf05be "$f" "$OBASE";done
-for f in owner-review-session.ts owner-review-ui.ts;do old 16946c7e38bb626992313db65ce46a57221712b3 "$f" "$OBASE";done
+# Accept the exact receipt-only permanent baseline or the original baseline.
+RECEIPT_BASELINE=ec7e98f75ea6f8ae4754e8f999f8eb29c4e0730f
+RECEIPT_FEATURE=/etc/systemd/system/$GATE.d/94-pdf-receipts.conf
+if [ -e "$RECEIPT_FEATURE" ] || [ -L "$RECEIPT_FEATURE" ];then
+  test ! -L "$RECEIPT_FEATURE"
+  test "$(stat -c '%U:%G:%a' "$RECEIPT_FEATURE")" = root:root:644
+  printf '[Service]\nEnvironment=MAIL_OAUTH_PDF_RECEIPTS=1\n' > "$WORK/feature.conf"
+  cmp "$WORK/feature.conf" "$RECEIPT_FEATURE"
+  for f in oauth-gateway.ts oauth-status-lab.ts;do old "$RECEIPT_BASELINE" "$f" "$GBASE";done
+  for f in owner-review-worker.ts owner-review-http.ts owner-review-session.ts owner-review-ui.ts;do old "$RECEIPT_BASELINE" "$f" "$OBASE";done
+  echo PDF_PILOT_PERMANENT_RECEIPT_BASELINE_OK
+else
+  old 761c76f38eaf32faa8e648cada8f1d4b87cadce7 oauth-gateway.ts "$GBASE"
+  old 249c1e47b7d1b8065a99aeb7a451fe4aae6a9e2e oauth-status-lab.ts "$GBASE"
+  for f in owner-review-worker.ts owner-review-http.ts;do old a6c7a54ee578929d3ce9730cee4a223669bf05be "$f" "$OBASE";done
+  for f in owner-review-session.ts owner-review-ui.ts;do old 16946c7e38bb626992313db65ce46a57221712b3 "$f" "$OBASE";done
+fi
 # Verify the existing dependency closure, stage only the new entrypoints' closure.
 python3 - "$WORK/stage" "$GBASE" "$OBASE" > "$WORK/imports" <<'PY'
 import re,sys
