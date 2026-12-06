@@ -163,3 +163,8 @@ Minimum remaining integration:
 - Explicit owner authorization for actual live transfer mandatory after exact pilot review. This document creates no permit and authorizes no live action.
 
 No binary transfer, deployment, merge or scope change. Current MCP connection-check returned mailboxAccess=true, sendingEnabled=false on 2026-12-06. Do not infer PDF tool availability from status.
+
+
+## 11G.4-D1 — Independent owner review laboratory candidate
+
+Documentation commit de3986c passed CI 47663410498. Add distinct PDF-lab decision CSRF purpose to existing OwnerSessions, with mutually invalidating approve/reject challenges. A private synthetic adapter prepares one server-created review ID and HMAC commitment to the exact reference, destination, independently supplied digest and expiry. It requires the existing independent authenticated owner session and action-bound CSRF before issuing one synthetic epoch-fenced nonce; rejects cross-purpose draft tokens, stale plans, rotated sessions, expiry and real hosts. The adapter retains the reference in memory only, and returns a private harness handoff on synthetic approval. No public route, gateway registration, actual owner credential use, live permit or transfer. Six tests added; CI pending. The server-side fixture source and digest are simulated trusted inputs, and a previously issued nonce remains usable until its bound expiry even if the browser session subsequently ends. Production requires trusted issuer/consumer separation, session/review lifetime policy, exact live transport integration and OVH certification. No mail approval or sending.

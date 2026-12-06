@@ -31,6 +31,7 @@ export async function verifyOwnerPassword(verifier:OwnerVerifier,password:unknow
 const bindingSchema=z.discriminatedUnion('purpose',[
   z.strictObject({purpose:z.literal('begin'),draftId:z.uuid()}),
   z.strictObject({purpose:z.literal('decide'),decision:z.enum(['approve','reject']),planId:hex,draftId:z.uuid(),digest:hex}),
+  z.strictObject({purpose:z.literal('pdf-lab-decide'),decision:z.enum(['approve','reject']),reviewId:hex,commitment:hex}),
   z.strictObject({purpose:z.literal('logout')})
 ]);
 export type OwnerAction=z.infer<typeof bindingSchema>;
@@ -89,6 +90,12 @@ export class OwnerSessions{
     if(approvalAvailable)actions.push({...ref,purpose:'decide',decision:'approve'});
     const [reject,approve]=this.#issue(token,actions,expiresAt);
     return {reject,approve:approvalAvailable?approve:undefined};
+  }
+  // Offline PDF laboratory only. No browser route or live permission is added.
+  issuePdfLabReview(token:unknown,ref:{reviewId:string;commitment:string},expiresAt:number){
+    const actions:OwnerAction[]=[{...ref,purpose:'pdf-lab-decide',decision:'reject'},{...ref,purpose:'pdf-lab-decide',decision:'approve'}];
+    const [reject,approve]=this.#issue(token,actions,expiresAt);
+    return {reject,approve};
   }
   consume(token:unknown,csrf:unknown,action:OwnerAction):boolean{
     const s=this.#get(token);
