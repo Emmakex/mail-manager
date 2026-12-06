@@ -16,8 +16,8 @@ function response(onRead=()=>{}){
 }
 const ref={download_url:'https://fixture.example.test/a?sig=synthetic-secret',file_id:'fixture-id',mime_type:'application/pdf'};
 const deny=/^Error: PDF owner laboratory review rejected\.$/;
-function setup(){
-  let now=1000;
+function setup(start=1000){
+  let now=start;
   const root=mkdtempSync(join(tmpdir(),'pdf-owner-lab-')),a=join(root,'anchor'),l=join(root,'ledger');
   mkdirSync(a,{mode:0o700});mkdirSync(l,{mode:0o700});
   const anchor=join(a,'anchor.sqlite'),ledger=join(l,'ledger.sqlite'),key=randomBytes(32);
@@ -249,5 +249,35 @@ test('owner reviewed digest mismatch cannot produce receipt or retry',async()=>{
     await assert.rejects(f.lab.inspectPinnedSynthetic(p.reviewId,ref,t.transport),deny);
     await assert.rejects(f.lab.inspectPinnedSynthetic(p.reviewId,ref,t.transport),deny);
     assert.deepEqual(t.calls,{dns:1,open:1,close:1});
+  }finally{f.cleanup();}
+});
+
+async function approvedSeparated(f:ReturnType<typeof setup>,expected=digest){
+  const p=f.lab.prepareSynthetic(ref,expected,Date.now()+60000),token=await f.sessions.login(password);assert.ok(token);
+  const r=f.lab.review(token,p.reviewId);f.lab.decide(token,r.approve,p.reviewId,'approve');
+  return {id:p.reviewId,token};
+}
+test('fixed separated worker processes one owner-authorized fixture without returning credentials',async()=>{
+  const f=setup(Date.now());try{
+    const p=await approvedSeparated(f),r=await f.lab.inspectSeparatedSynthetic(p.id,ref);
+    assert.deepEqual(r,{syntheticIntegrityVerified:true,size:fixture.length,sha256:digest,mime:'application/pdf',destinationApproved:false,provenanceVerified:false,bytesRetrieved:false,attachmentStored:false,approvalCreated:false,sent:false});
+    await assert.rejects(f.lab.inspectSeparatedSynthetic(p.id,ref),deny);
+  }finally{f.cleanup();}
+});
+test('separated worker rejects wrong reference and logged-out owner',async()=>{
+  const f=setup(Date.now());try{
+    const p=await approvedSeparated(f);
+    await assert.rejects(f.lab.inspectSeparatedSynthetic(p.id,{...ref,file_id:'wrong'}),deny);
+    await assert.rejects(f.lab.inspectSeparatedSynthetic(p.id,ref),deny);
+    const q=await approvedSeparated(f),c=f.sessions.issue(q.token,{purpose:'logout'});
+    assert.equal(f.sessions.logout(q.token,c),true);
+    await assert.rejects(f.lab.inspectSeparatedSynthetic(q.id,ref),deny);
+  }finally{f.cleanup();}
+});
+test('separated worker digest mismatch is terminal',async()=>{
+  const f=setup(Date.now());try{
+    const p=await approvedSeparated(f,'a'.repeat(64));
+    await assert.rejects(f.lab.inspectSeparatedSynthetic(p.id,ref),deny);
+    await assert.rejects(f.lab.inspectSeparatedSynthetic(p.id,ref),deny);
   }finally{f.cleanup();}
 });

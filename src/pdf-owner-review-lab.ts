@@ -5,7 +5,8 @@ import {createHash,createHmac,randomBytes} from 'node:crypto';
 import {OwnerSessions} from './owner-review-session.ts';
 import {EpochFencedPdfLab} from './pdf-epoch-fenced-lab.ts';
 import {inspectSyntheticPdfReply} from './pdf-synthetic-integration-lab.ts';
-import {runAuthorizedSyntheticBytes} from './pdf-synthetic-transport-lab.ts';
+import {runAuthorizedSyntheticBytes,runAuthorizedSyntheticTask} from './pdf-synthetic-transport-lab.ts';
+import {runSeparatedPdfFixture} from './pdf-separated-worker-lab.ts';
 import type {PdfTransport} from './chatgpt-pdf-download.ts';
 import {pdfReferenceSchema,parsePdfReferenceUrl} from './pdf-reference-only.ts';
 const deny=()=>Error('PDF owner laboratory review rejected.');
@@ -111,5 +112,20 @@ export class PdfOwnerReviewLab{
         destinationApproved:false,provenanceVerified:false,bytesRetrieved:false,attachmentStored:false,approvalCreated:false,sent:false} as const;
     }catch{throw deny();}
     finally{bytes?.fill(0);}
+  }
+  // Fixed child receives only transport inputs after the owner has consumed the nonce.
+  // The issuer's cookie, SQLite state, key and nonce never cross this process boundary.
+  async inspectSeparatedSynthetic(reviewId:string,reference:unknown){
+    try{
+      const p=this.#take(reviewId);
+      const active=()=>!this.#closed&&p.lease.active();
+      if(!active()||!this.#ledger.consumeSynthetic(p.nonce,reference,p.binding,p.review).labMatch)throw deny();
+      const result=await runAuthorizedSyntheticTask(async(signal,check)=>{
+        check();
+        return runSeparatedPdfFixture({download_url:p.reference.download_url,host:p.review.host,expectedSha256:p.review.expectedSha256,expiresAt:p.review.expiresAt,mime:'application/pdf'},signal);
+      },active,p.review.expiresAt,this.#clock,()=>{});
+      if(!active()||this.#clock()>=p.review.expiresAt||result.sha256!==p.review.expectedSha256)throw deny();
+      return result;
+    }catch{throw deny();}
   }
 }

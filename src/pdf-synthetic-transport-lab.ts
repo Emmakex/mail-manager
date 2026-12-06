@@ -3,7 +3,7 @@
 import {collectPdfReply} from './pdf-reply-collector.ts';
 type Reply=Parameters<typeof collectPdfReply>[0];
 export type SyntheticReplyFactory=(signal:AbortSignal)=>Promise<Reply>;
-export async function runAuthorizedSyntheticBytes(factory:(signal:AbortSignal,check:()=>void)=>Promise<Buffer>,active:()=>boolean,expiresAt:number,clock:()=>number){
+export async function runAuthorizedSyntheticTask<T>(factory:(signal:AbortSignal,check:()=>void)=>Promise<T>,active:()=>boolean,expiresAt:number,clock:()=>number,discard:(value:T)=>void){
   const controller=new AbortController();
   const deny=()=>Error('PDF synthetic transport rejected.');
   const started=clock();
@@ -25,14 +25,17 @@ export async function runAuthorizedSyntheticBytes(factory:(signal:AbortSignal,ch
   let abandoned=false;
   const work=(async()=>{
     check();
-    const bytes=await factory(controller.signal,check);
-    try{check();if(abandoned)throw deny();return bytes;}catch{bytes.fill(0);throw deny();}
+    const value=await factory(controller.signal,check);
+    try{check();if(abandoned)throw deny();return value;}catch{discard(value);throw deny();}
   })();
   try{return await Promise.race([work,cancelled]);}
   catch{abandoned=true;controller.abort();throw deny();}
   finally{clearInterval(timer);controller.signal.removeEventListener('abort',rejectAbort);}
 }
 
+export async function runAuthorizedSyntheticBytes(factory:(signal:AbortSignal,check:()=>void)=>Promise<Buffer>,active:()=>boolean,expiresAt:number,clock:()=>number){
+  return runAuthorizedSyntheticTask(factory,active,expiresAt,clock,bytes=>bytes.fill(0));
+}
 export async function collectAuthorizedSyntheticReply(factory:SyntheticReplyFactory,active:()=>boolean,expiresAt:number,clock:()=>number){
   return runAuthorizedSyntheticBytes(async(signal,check)=>{
     const reply=await factory(signal);check();
