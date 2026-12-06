@@ -69,3 +69,16 @@ The earlier worker (ops/pdf-digest-worker.ts) uses a root-controlled host/expiry
 Next development gate: design and test a private durable single-use ledger with trusted issuer boundary, exact reference HMAC commitment, expected digest and expiry, atomic consumption before any network operation, fail-closed restart/ambiguity behavior, and redacted receipt. Use synthetic offline test cases and no live credentials. Retain the prior worker's strict transport controls and separately review its integration, including pre-network authorization and post-read digest mismatch rejection. Do not persist signed URLs or document bytes. Multi-process replay, fault/rollback behavior and actual owner authorization must be verified before an isolated binary pilot. Any future live operation requires separate explicit owner authorization; no destination permit is created here.
 
 Status: 11G.3.4-E certified for the offline module only. 11G.4-A review complete; durable authorization/integration tests remain open. Provider provenance remains unverified. No binary transfer, deployment, merge or scope change authorized.
+
+
+## 11G.4-B — Durable synthetic ledger certification
+
+Commit f24f71d8efd244a625e6e4bd70c221aa86f4af68; CI 47656723706, job 146104757488: 117 Node tests passed, zero failed or skipped; all seven new tests passed, including six independent processes racing for one nonce. Type checking and production dependency audit passed (zero vulnerabilities reported). Conditional issuer-lab job skipped. Documentation commit 54f1e796dfd180ecd1272f79a361b516c702f2f0 also passed CI 47656396313.
+
+SQLite persists only HMAC commitments, nonce hashes and time metadata. Consumption commits before validation returns, so ordinary process restarts do not revive consumed entries. This does not protect against restoring a previous valid database snapshot with the same key. Before a live pilot, require an independently controlled authorization epoch/key rotation on any restore, and test that stale state is rejected; do not claim rollback resistance from SQLite alone. Identity and review are simulated, and the ledger only accepts reserved synthetic domains.
+
+## 11G.4-C1 — Offline response integration candidate
+
+The new pdf-synthetic-integration-lab module consumes a durable synthetic authorization before collecting a local synthetic response. It reuses the bounded response collector, compares SHA-256 against the bound expected digest, checks expiry and clock regression before/after collection, returns only a redacted digest receipt, and never invokes the downloader. Six tests cover success, replay, pre-read denial, digest mismatch, malformed/redirect replies, time boundaries and stream failure. No network, actual PDF reference, provider attestation, production authorization, gateway registration or deployment. The fixture is synthetic PDF-like bytes, not a structurally validated PDF. Best-effort clearing does not guarantee all memory copies are erased. CI certification of this commit is pending.
+
+Remaining: independent restore/epoch policy, trusted issuer/session boundary, isolated broker/worker integration with transport controls and fault tests. Live binary pilot remains blocked and requires separate owner authorization.
