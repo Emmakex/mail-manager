@@ -16,6 +16,7 @@ SOCK=/run/mail-pdf-digest-lab.sock
 WORK="$(mktemp -d)"
 LAB=""
 CREATED=0
+LISTENER_PID=""
 cleanup(){
   local rc=$?
   trap - EXIT INT TERM
@@ -31,6 +32,7 @@ cleanup(){
     fi
   fi
   if [[ "$LAB" =~ ^/run/mail-pdf-lab\.[A-Za-z0-9]+$ ]];then sudo rm -rf -- "$LAB";fi
+  if [ -n "$LISTENER_PID" ];then kill "$LISTENER_PID" 2>/dev/null || true;wait "$LISTENER_PID" 2>/dev/null || true;fi
   rm -rf -- "$WORK"
   exit "$rc"
 }
@@ -57,10 +59,63 @@ sudo install -o root -g root -m 0644 "$WORK/probe.py" "$LAB/probe.py"
 printf '{"host":"files.example.invalid","expiresAt":0}' > "$WORK/permit.json"
 sudo install -o root -g root -m 0600 "$WORK/permit.json" "$LAB/permit.json"
 sed "s@/run/mail-pdf-digest.sock@$SOCK@" "$WORK/mail-pdf-digest.socket.example" > "$WORK/$SOCKET"
-python3 - "$WORK/mail-pdf-digest@.service.example" "$WORK/$TEMPLATE" "$LAB" <<'PY'
+# Local synthetic listener only; no production endpoint is used.
+python3 -u - > "$WORK/network.log" <<'PY' &
+import select,socket
+with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as tcp, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as udp:
+    tcp.bind(("127.0.0.1",0))
+    port=tcp.getsockname()[1]
+    udp.bind(("127.0.0.1",port))
+    tcp.listen(4)
+    print(f"PORT={port}",flush=True)
+    while True:
+        ready,_,_=select.select([tcp,udp],[],[],30)
+        if not ready:raise SystemExit("LISTENER_TIMEOUT")
+        for sock in ready:
+            if sock is tcp:
+                conn,_=tcp.accept()
+                with conn:print("TCP_ACCEPT",flush=True)
+            else:
+                data,peer=udp.recvfrom(128)
+                if data in (b"pdf-lab-before",b"pdf-lab-after"):
+                    print(data.decode("ascii"),flush=True)
+                    udp.sendto(data,peer)
+                else:print("UNEXPECTED_UDP_PACKET",flush=True)
+PY
+LISTENER_PID=$!
+for i in {1..50};do
+  kill -0 "$LISTENER_PID"
+  if grep -Eq '^PORT=[0-9]+$' "$WORK/network.log";then break;fi
+  sleep 0.1
+done
+PORT="$(sed -n 's/^PORT=//p' "$WORK/network.log")"
+[[ "$PORT" =~ ^[0-9]+$ ]]
+test "$PORT" -ge 1024
+test "$PORT" -le 65535
+network_control(){
+  sudo -u mail-manager-oauth python3 - "$PORT" "$1" <<'PY'
+import socket,sys
+target=("127.0.0.1",int(sys.argv[1]))
+marker=("pdf-lab-"+sys.argv[2]).encode("ascii")
+with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as s:
+    s.settimeout(2)
+    s.connect(target)
+    assert s.recv(1)==b""
+with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+    s.settimeout(2)
+    s.connect(target)
+    s.send(marker)
+    assert s.recv(128)==marker
+print("PDF_LAB_HOST_CONTROL_"+sys.argv[2].upper()+"_OK")
+PY
+}
+network_control before
+python3 - "$WORK/mail-pdf-digest@.service.example" "$WORK/$TEMPLATE" "$LAB" "$PORT" <<'PY'
 import sys
 s=open(sys.argv[1]).read()
 lab=sys.argv[3]
+port=int(sys.argv[4])
+assert 1024<=port<=65535
 def replace(old,new):
     global s
     assert s.count(old)==1
@@ -71,6 +126,7 @@ assert "ProtectSystem=strict\n" in s and ("ReadOnlyPaths="+lab+"\n") in s
 replace("LoadCredential=permit.json:/etc/mail-pdf-digest/permit.json","LoadCredential=permit.json:"+lab+"/permit.json")
 replace("ExecStart=/usr/bin/python3 -I -B /opt/mail-pdf-digest/current/ops/pdf-digest-broker.py","ExecStart=/usr/bin/python3 -I -B "+lab+"/probe.py")
 assert "IPAddressDeny=any\n" in s and "Environment=MAIL_PDF_DIGEST_ENABLED=0\n" in s
+replace("Environment=MAIL_PDF_DIGEST_ENABLED=0","Environment=MAIL_PDF_DIGEST_ENABLED=0\nEnvironment=MAIL_PDF_LAB_TEST_PORT="+str(port))
 with open(sys.argv[2],"x") as f:f.write(s)
 PY
 CREATED=1
@@ -107,7 +163,15 @@ with socket.socket(socket.AF_UNIX) as s:
 print("PDF_LAB_DISABLED_REQUEST_DENIED")
 PY
 sudo journalctl -u 'mail-pdf-digest-lab@*.service' --since "$SINCE" --no-pager -o cat > "$WORK/journal"
-grep -Fxq PDF_LAB_MOUNTS_CREDENTIAL_AND_IP_DENIAL_OK "$WORK/journal"
+grep -Fxq PDF_LAB_MOUNTS_CREDENTIAL_AND_IP_PROBE_OK "$WORK/journal"
+network_control after
+sleep 0.3
+kill -0 "$LISTENER_PID"
+test "$(grep -Fxc TCP_ACCEPT "$WORK/network.log")" = 2
+test "$(grep -Fxc pdf-lab-before "$WORK/network.log")" = 1
+test "$(grep -Fxc pdf-lab-after "$WORK/network.log")" = 1
+test "$(wc -l < "$WORK/network.log")" = 5
+echo PDF_LAB_SYNTHETIC_LISTENER_NO_SANDBOX_TRAFFIC
 grep -Fxq PDF_LAB_DISABLED_GATE_OK "$WORK/journal"
 echo PDF_LAB_MOUNTS_CREDENTIAL_AND_IP_DENIAL_OK
 echo PDF_LAB_DISABLED_GATE_OK
