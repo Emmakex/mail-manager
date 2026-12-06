@@ -35,6 +35,8 @@ jobs:
         run: |
           bash -n ops/ovh-mail-owner-private-install.sh
           bash -n ops/ovh-mail-owner-private-recover.sh
+          bash -n ops/ovh-mail-owner-approval-lab.sh
+          python3 -m py_compile ops/owner-approval-lab-guard.py
           git fetch --no-tags --depth=1 origin ae8a4baddf72a96559a9b4c6c9ddf124f5abc0e9
           bash ops/ovh-mail-owner-private-install.sh --check-only
       - run: npm run check

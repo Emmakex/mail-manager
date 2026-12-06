@@ -14,6 +14,7 @@
     "src/**/*.ts",
     "test/**/*.ts",
     "ops/approve-reviewed.ts",
-    "ops/publish-owner-approval.ts"
+    "ops/publish-owner-approval.ts",
+    "ops/owner-approval-lab.ts"
   ]
 }
