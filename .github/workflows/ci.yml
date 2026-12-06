@@ -43,6 +43,13 @@ jobs:
           bash ops/ovh-mail-owner-private-install.sh --check-only
       - run: npm run check
       - run: npm test
+      - name: Real isolated Chromium HTTPS owner forms
+        timeout-minutes: 2
+        run: |
+          export MAIL_CI_CHROME="$(command -v google-chrome || command -v chromium)"
+          test -x "$MAIL_CI_CHROME"
+          node --check ops/owner-browser-lab.mjs
+          node ops/owner-browser-lab.mjs
       - name: Recovery operator syntax check
         run: bash -n ops/ovh-keycloak-admin-recovery.sh
       - name: Operator migration syntax check
