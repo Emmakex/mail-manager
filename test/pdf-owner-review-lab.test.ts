@@ -149,3 +149,50 @@ test('session deadline caps permit even when requested review ends later',async(
     await assert.rejects(f.lab.inspect(p.reviewId,ref,response(()=>reads++)),deny);assert.equal(reads,0);
   }finally{f.cleanup();}
 });
+
+test('transport factory starts only after owner authorization and bound reference consumption',async()=>{
+  const f=setup();try{
+    let starts=0;const factory=async(_signal:AbortSignal)=>{starts++;return response();};
+    const p=f.prepare();
+    await assert.rejects(f.lab.inspect(p.reviewId,ref,factory),deny);
+    assert.equal(starts,0);
+    const t=await f.sessions.login(password);assert.ok(t);
+    const r=f.lab.review(t,p.reviewId);f.lab.decide(t,r.approve,p.reviewId,'approve');
+    await assert.rejects(f.lab.inspect(p.reviewId,{...ref,file_id:'wrong'},factory),deny);
+    await assert.rejects(f.lab.inspect(p.reviewId,ref,factory),deny);
+    assert.equal(starts,0);
+  }finally{f.cleanup();}
+});
+test('revocation cancels a cooperative pending transport before response',async()=>{
+  const f=setup();try{
+    const p=await approved(f);let started=false,aborted=false;
+    const c=f.sessions.issue(p.token,{purpose:'logout'});
+    const pending=f.lab.inspect(p.id,ref,signal=>new Promise((_resolve,reject)=>{
+      started=true;
+      signal.addEventListener('abort',()=>{aborted=true;reject(Error('synthetic abort'));},{once:true});
+    }));
+    assert.equal(started,true);
+    assert.equal(f.sessions.logout(p.token,c),true);
+    await assert.rejects(pending,deny);assert.equal(aborted,true);
+    await assert.rejects(f.lab.inspect(p.id,ref,response()),deny);
+  }finally{f.cleanup();}
+});
+test('expiry aborts a cooperative pending transport',async()=>{
+  const f=setup();try{
+    const p=await approved(f);let aborted=false;
+    const pending=f.lab.inspect(p.id,ref,signal=>new Promise((_resolve,reject)=>{
+      signal.addEventListener('abort',()=>{aborted=true;reject(Error('synthetic abort'));},{once:true});
+    }));
+    f.advance(1000);
+    await assert.rejects(pending,deny);assert.equal(aborted,true);
+  }finally{f.cleanup();}
+});
+test('transport factory error consumes permission with no retry',async()=>{
+  const f=setup();try{
+    const p=await approved(f);let starts=0;
+    const factory=async()=>{starts++;throw Error('synthetic transport failure');};
+    await assert.rejects(f.lab.inspect(p.id,ref,factory),deny);
+    await assert.rejects(f.lab.inspect(p.id,ref,factory),deny);
+    assert.equal(starts,1);
+  }finally{f.cleanup();}
+});

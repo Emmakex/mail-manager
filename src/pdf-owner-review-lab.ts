@@ -79,7 +79,7 @@ export class PdfOwnerReviewLab{
       this.#issued=undefined;
       const active=()=>!this.#closed&&p.lease.active();
       if(!active())throw deny();
-      const result=await inspectSyntheticPdfReply(this.#ledger,p.nonce,reference,p.binding,p.review,reply,this.#clock);
+      const result=await inspectSyntheticPdfReply(this.#ledger,p.nonce,reference,p.binding,p.review,typeof reply==='function'?reply:async()=>reply,this.#clock,active);
       if(!active())throw deny();
       return result;
     }catch{throw deny();}
