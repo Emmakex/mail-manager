@@ -104,3 +104,16 @@ Commit 1af08d863c1b9a4767c6eff966544f271f9a37f3; CI 47657618006, checks job 1461
 Test-only child process consumes an epoch-fenced authorization and verifies a fixed synthetic in-memory response using the existing collector and expected digest. Six tests cover redacted receipt/replay, four independent processes, rotated snapshot, reference mismatch, digest mismatch, malformed input/wrong key. No network or real PDF download. The child is process-separated, not OS-sandboxed; the test harness supplies simulated identity and master over stdin. No production worker/broker changes or gateway registration. CI pending.
 
 Remaining: trusted issuer/authenticated session boundary; OS-level sandbox and broker integration; bounded transport/DNS/TLS fault tests; recovery procedures and actual owner authorization. No automatic detection of database rollback; independently managed rotation and consumer quiescence remain mandatory. No live transfer approved.
+
+
+## 11G.4-C3a — Certification
+
+Commit 2e5df719c77a822bbf7b66da47056e0e11abda19, CI 47657820810, checks job 146108219791: 134 Node tests passed, zero failed/skipped. Six subprocess tests passed. Dependency audit reported zero vulnerabilities. Conditional issuer-lab job skipped.
+
+## 11G.4-C3b — Synthetic Unix broker candidate
+
+Separate test-only adapter reuses the existing length-prefixed framing and Unix peer UID check, rejects all side-effect flags including bytesRetrieved=true, and validates a redacted synthetic receipt. Four Python tests use real Unix socket pairs and the separate Node synthetic worker; reject wrong peer, malformed framing, replay, bound-reference mismatch and invalid receipts. CI pending. No new service, no live socket, no real PDF, no network retrieval or deployment. Existing OVH 11E/11F sandbox evidence is scoped to the prior fixture and does not certify the new epoch worker. The test harness still supplies synthetic paths/key/identity, so it is not a trusted issuer boundary. Before live use, require a trusted server-side identity/review issuer, operator-controlled credentials/state and actual sandbox enforcement for the new path.
+
+### Evidence correction
+
+The 11G.3.3-D direct-generation attempt produced a metadata tool receipt, but the file creation and size were not independently verified in that attempt. The reported hostname is an observation only; the direct generation-to-host handoff is not certified. Retest using an actual generated and verified fixture selected through the supported file-parameter transport. No prior receipt proves provider provenance or content integrity.
