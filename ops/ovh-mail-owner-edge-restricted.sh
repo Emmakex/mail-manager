@@ -66,6 +66,12 @@ cleanup(){
       sudo systemctl daemon-reload || ok=0
       sudo systemctl start "$UNIT" || ok=0
     fi
+    if [ "$ok" = 1 ]; then
+      sudo cmp "$BACKUP/site.caddy" "$LIVE" || ok=0
+      sudo test ! -e "$SITES/.mail-owner-web.sock" || ok=0
+      sudo test ! -e /run/mail-owner-approval.sock || ok=0
+      for s in "${services[@]}"; do systemctl is-active --quiet "$s" || ok=0; done
+    fi
     if [ "$ok" = 1 ]; then echo RESTRICTED_EDGE_ROLLBACK_COMPLETED; else echo RESTRICTED_EDGE_ROLLBACK_REQUIRES_OPERATOR; fi
     rc=1
   fi

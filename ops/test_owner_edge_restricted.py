@@ -1,8 +1,9 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import unittest
+import copy
 from pathlib import Path
 from owner_edge_candidate import HOST,GATEWAY,LOG
-from owner_edge_restricted import restricted,without_owner
+from owner_edge_restricted import restricted,without_owner,equivalent_except_owner
 class RestrictedEdgeTest(unittest.TestCase):
     def test_exact_peer_on_both_routes(self):
         fragment=Path(__file__).with_name("mail-owner-routes.caddy.example").read_text()
@@ -26,4 +27,38 @@ class RestrictedEdgeTest(unittest.TestCase):
         cfg={"apps":{"http":{"servers":{"srv0":{"routes":[r,other]}}}}}
         self.assertEqual(without_owner(cfg)["apps"]["http"]["servers"]["srv0"]["routes"],[other])
         with self.assertRaises(ValueError):without_owner(cfg)
+    def config(self,groups=("group1","group1","group2"),owner_group="group9"):
+        owner={"match":[{"host":[HOST]}],"terminal":True,"handle":[{"handler":"subroute","routes":[{"group":owner_group,"handle":[{"handler":"static_response","status_code":404}]}]}]}
+        other={"match":[{"host":["other.invalid"]}],"terminal":True,"handle":[{"handler":"subroute","routes":[{"group":g,"handle":[{"handler":"static_response","status_code":200+i}]} for i,g in enumerate(groups)]}]}
+        return {"apps":{"http":{"servers":{"srv0":{"routes":[other,owner]}}}}}
+    def test_bijective_generated_group_rename_only(self):
+        a,b=self.config(),self.config(("group5","group5","group6"),"group8")
+        self.assertTrue(equivalent_except_owner(a,b))
+        self.assertTrue(equivalent_except_owner(a,a))
+        self.assertFalse(equivalent_except_owner(a,self.config(("group5","group6","group7"))))
+        self.assertFalse(equivalent_except_owner(a,self.config(("group5","group5","group5"))))
+        self.assertFalse(equivalent_except_owner(a,self.config(("group1","group1","custom"))))
+        self.assertFalse(equivalent_except_owner(a,self.config(("group2","group2","group2"))))
+        with self.assertRaises(ValueError):
+            equivalent_except_owner(a,self.config(("group5","group5","group6"),"group5"))
+    def test_non_group_values_order_and_envelope_remain_exact(self):
+        a=self.config()
+        b=copy.deepcopy(a)
+        b["apps"]["http"]["servers"]["srv0"]["routes"][0]["handle"][0]["routes"][0]["handle"][0]["status_code"]=201
+        self.assertFalse(equivalent_except_owner(a,b))
+        b=copy.deepcopy(a)
+        b["apps"]["http"]["servers"]["srv0"]["routes"].reverse()
+        self.assertFalse(equivalent_except_owner(a,b))
+        b=copy.deepcopy(a)
+        b["apps"]["http"]["servers"]["srv0"]["routes"][1]["terminal"]=False
+        self.assertFalse(equivalent_except_owner(a,b))
+        b=copy.deepcopy(a)
+        b["logging"]={"group":"group1"}
+        c=copy.deepcopy(b)
+        c["logging"]["group"]="group2"
+        self.assertFalse(equivalent_except_owner(b,c))
+    def test_unchanged_group_participates_in_bijection(self):
+        a=self.config(("group1","group2","group3"))
+        b=self.config(("group1","group1","group3"))
+        self.assertFalse(equivalent_except_owner(a,b))
 if __name__=="__main__":unittest.main()
