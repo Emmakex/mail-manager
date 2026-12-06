@@ -57,11 +57,11 @@ export function makePdfIntakeSocketLab(intake:PdfIntakeAdapter){
   });
   return {server,close:()=>{for(const socket of sockets)socket.destroy();server.close();}};
 }
-export function createPdfIntakeSocketLab(path:string,expectedUid:number):{acceptSynthetic:(raw:unknown)=>Promise<PdfIntakeReceipt>}{
+export function createPdfIntakeSocketLab(path:string,expectedUid:number,expectedGid?:number):{acceptSynthetic:(raw:unknown)=>Promise<PdfIntakeReceipt>}{
   return {async acceptSynthetic(raw){
     try{
       const meta=lstatSync(path);
-      if(!meta.isSocket()||meta.uid!==expectedUid||(meta.mode&0o777)!==0o600)throw deny();
+      if(!meta.isSocket()||meta.uid!==expectedUid||(meta.mode&0o777)!==(expectedGid===undefined?0o600:0o660)||(expectedGid!==undefined&&meta.gid!==expectedGid))throw deny();
       const request=encode(input.parse({pdf:raw}),LIMIT);
       return await new Promise<z.infer<typeof receipt>>((resolve,reject)=>{
         const conn=createConnection({path,allowHalfOpen:true});

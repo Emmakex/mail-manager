@@ -294,3 +294,12 @@ The optional MCP intake now accepts an asynchronous adapter. Add bounded Unix fr
 ## 11G.5-C — Type contract correction
 
 CI 47668920477 failed at TypeScript checking (six TS2345 errors): the socket factory advertised the wider synchronous-or-asynchronous intake interface, although its implementation always returns a Promise. Narrow the factory return contract to Promise<PdfIntakeReceipt>; preserve the wider MCP adapter interface and all runtime behavior. No tests were executed in the failed run. Corrected CI pending. Do not advance to cross-UID validation until this baseline passes.
+
+
+## 11G.5-C — Certification
+
+Commit c7d2795ae8bad21d83a218746c22d13eccfb4a16; CI 47670347287 checks 146147777507: 173 Node tests passed with no failures/skips, three private intake tests and existing channel marker passed, zero production audit vulnerabilities; conditional issuer-lab skipped.
+
+## 11G.5-D — Cross-UID intake peer boundary candidate
+
+Hosted CI only: root-owned staged code, owner process under existing nobody UID with private 0700 state and Unix socket, gateway under runner UID. Root-owned 0660 external socket and a socket-activated proxy under owner UID check exact gateway SO_PEERCRED before reading or relaying bounded frames. Real MCP gateway fixture calls existing async client; external root peer denied, direct gateway access to private owner socket denied, one synthetic arm consumed and review created without owner decision or permit. No real reference or download. No new permanent account, OVH service or permission. CI pending. The relay shares the owner UID, trusted as part of owner boundary; CI uses a simulated owner and gateway, not deployed production identities. Actual production integration and reviewed live egress remain unimplemented. 
