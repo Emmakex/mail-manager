@@ -61,7 +61,16 @@ trap 'exit 143' TERM
 services=("$GATE" "$OWNER" mail-owner-draft.socket mail-owner-approval.socket mail-owner-caddy-bridge.socket mail-manager-caddy-bridge.socket mail-manager-remote.service mail-manager-ledger-wal.service mail-crm-status.timer mail-crm-prepare.socket)
 for s in "${services[@]}";do systemctl is-active --quiet "$s";done
 for p in "$ROOT" "$RUN" "$STATE" "$GD" "$OD" "/etc/systemd/system/$GATE.d/zz-pdf-pilot.conf" "/etc/systemd/system/$OWNER.d/zz-pdf-pilot.conf";do test ! -e "$p";test ! -L "$p";done
-for u in mail-pdf-pilot.socket mail-pdf-pilot@.service mail-pdf-pilot-intake.socket mail-pdf-pilot-intake@.service "$TIMER.timer" "$TIMER.service";do test "$(systemctl show "$u" -p LoadState --value)" = not-found;done
+# A bare @.service template is not a valid instantiated unit for systemctl show.
+# Check installed unit files (including templates), then any loaded instances.
+UNIT_FILES="$(systemctl list-unit-files --no-legend --no-pager 'mail-pdf-pilot*')"
+LOADED_UNITS="$(systemctl list-units --all --no-legend --no-pager 'mail-pdf-pilot*')"
+test -z "$UNIT_FILES"
+test -z "$LOADED_UNITS"
+for u in mail-pdf-pilot.socket mail-pdf-pilot-intake.socket "$TIMER.timer" "$TIMER.service";do
+  test "$(systemctl show "$u" -p LoadState --value)" = not-found
+done
+echo PDF_PILOT_UNIT_NAMES_AVAILABLE
 test "$(systemctl show "$GATE" -p WorkingDirectory --value)" = "$GBASE"
 test "$(systemctl show "$OWNER" -p WorkingDirectory --value)" = "$OBASE"
 for s in "$GATE" "$OWNER";do
@@ -75,8 +84,12 @@ test "$(systemctl show "$OWNER" -p User --value)" = mail-manager-owner
 GU="$(id -u mail-manager-oauth)"
 OU="$(id -u mail-manager-owner)"
 WU="$(id -u mail-pdf-digest)"
-test "$GU" -gt 0 && test "$OU" -gt 0 && test "$WU" -gt 0
-test "$GU" != "$OU" && test "$GU" != "$WU" && test "$OU" != "$WU"
+test "$GU" -gt 0
+test "$OU" -gt 0
+test "$WU" -gt 0
+test "$GU" != "$OU"
+test "$GU" != "$WU"
+test "$OU" != "$WU"
 test "$(id -gn mail-pdf-digest)" = mail-pdf-digest
 test "$(id -Gn mail-pdf-digest)" = mail-pdf-digest
 test -z "$(ps -u "$WU" -o pid= || true)"
@@ -227,7 +240,9 @@ GATE=mail-manager-oauth-gateway.service
 OWNER=mail-owner-web.service
 for u in mail-pdf-pilot.socket mail-pdf-pilot-intake.socket;do systemctl stop "$u" >/dev/null 2>&1 || true;done
 systemctl stop 'mail-pdf-pilot@*.service' 'mail-pdf-pilot-intake@*.service' >/dev/null 2>&1 || true
-for u in mail-pdf-pilot.socket mail-pdf-pilot-intake.socket;do ! systemctl is-active --quiet "$u";done
+for u in mail-pdf-pilot.socket mail-pdf-pilot-intake.socket;do
+  if systemctl is-active --quiet "$u";then echo PDF_PILOT_SOCKET_STILL_ACTIVE >&2;exit 1;fi
+done
 test -z "$(systemctl list-units --state=active,activating,deactivating --no-legend --no-pager 'mail-pdf-pilot@*.service' 'mail-pdf-pilot-intake@*.service' | awk 'NF{print $1}')"
 for pair in "$GATE:gateway" "$OWNER:owner";do
   u="${pair%:*}";name="${pair#*:}";path="$SYS/$u.d/zz-pdf-pilot.conf"
@@ -250,12 +265,14 @@ systemctl daemon-reload
 test "$(systemctl show "$GATE" -p WorkingDirectory --value)" = /opt/mail-manager-oauth/current
 test "$(systemctl show "$OWNER" -p WorkingDirectory --value)" = /opt/mail-manager-owner/current
 systemctl start "$OWNER" "$GATE"
+RESTORED=0
 for i in {1..30};do
   if systemctl is-active --quiet "$GATE" && systemctl is-active --quiet "$OWNER" &&
     curl --disable --noproxy '*' -fsS --max-time 2 -H 'Host: mail-mcp.kairoseth.com' http://127.0.0.1:18082/.well-known/oauth-protected-resource/mcp/mail-manager > "$REL/expected/after.json" &&
-    curl --disable --noproxy '*' -fsS --max-time 2 -H 'Host: mail-mcp.kairoseth.com' -H 'X-Mail-Owner-Client-IP: 192.0.2.1' 'http://127.0.0.1:18084/owner/review?draftId=12345678-1234-4234-8234-123456789abc' >/dev/null;then break;fi
+    curl --disable --noproxy '*' -fsS --max-time 2 -H 'Host: mail-mcp.kairoseth.com' -H 'X-Mail-Owner-Client-IP: 192.0.2.1' 'http://127.0.0.1:18084/owner/review?draftId=12345678-1234-4234-8234-123456789abc' >/dev/null;then RESTORED=1;break;fi
   sleep 1
 done
+test "$RESTORED" = 1
 cmp "$REL/expected/metadata.json" "$REL/expected/after.json"
 for u in "$GATE" "$OWNER" mail-owner-draft.socket mail-owner-approval.socket mail-owner-caddy-bridge.socket mail-manager-caddy-bridge.socket mail-manager-remote.service mail-manager-ledger-wal.service mail-crm-status.timer mail-crm-prepare.socket;do systemctl is-active --quiet "$u";done
 rm -rf -- /run/mail-pdf-pilot /run/mail-pdf-pilot-state "$ROOT"
