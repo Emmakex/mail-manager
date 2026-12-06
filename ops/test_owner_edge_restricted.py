@@ -9,6 +9,14 @@ class RestrictedEdgeTest(unittest.TestCase):
         live=HOST+" { "+LOG+" "+GATEWAY+" }"
         out=restricted(live,fragment,"8.8.8.8")
         self.assertEqual(out.count("remote_ip 8.8.8.8/32"),2)
+        self.assertIn("@owner_review_get {\n        remote_ip 8.8.8.8/32",out)
+        self.assertIn("@owner_review_post {\n        remote_ip 8.8.8.8/32",out)
+        self.assertNotIn("handle @owner_review_get {\n        remote_ip",out)
+        self.assertNotIn("handle @owner_review_post {\n        remote_ip",out)
+        with self.assertRaises(ValueError):
+            restricted(live,fragment+"\n@owner_review_get {\n}\n","8.8.8.8")
+        with self.assertRaises(ValueError):
+            restricted(live,fragment.replace("\n@owner_review_get {","\n@unexpected {"),"8.8.8.8")
         self.assertNotIn("/owner/approve",out)
         for ip in ["127.0.0.1","192.168.1.1","8.8.8.8/24","::1","8.8.8.8\nrespond 200"]:
             with self.assertRaises(ValueError):restricted(live,fragment,ip)

@@ -10,8 +10,13 @@ def restricted(live,fragment,address):
         raise ValueError("GLOBAL_IPV4_REQUIRED")
     # Match the immediate TCP peer, not the untrusted forwarded header.
     for name in ("@owner_review_get {","@owner_review_post {"):
-        if fragment.count(name)!=1:raise ValueError("ROUTE_SHAPE_CHANGED")
-        fragment=fragment.replace(name,name+"\n    remote_ip "+str(ip)+"/32")
+        # Match only an entire top-level declaration, not "handle @... {".
+        lines=fragment.splitlines()
+        matches=[i for i,line in enumerate(lines) if line==name]
+        if len(matches)!=1:raise ValueError("ROUTE_SHAPE_CHANGED")
+        i=matches[0]
+        lines.insert(i+1,"    remote_ip "+str(ip)+"/32")
+        fragment="\n".join(lines)+"\n"
     return candidate(live,fragment)
 
 def without_owner(cfg):
