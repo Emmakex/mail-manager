@@ -59,14 +59,24 @@ trap 'printf "PDF_PILOT_STOPPED_AT_LINE=%s\n" "$LINENO" >&2' ERR
 trap 'exit 130' INT
 trap 'exit 143' TERM
 services=("$GATE" "$OWNER" mail-owner-draft.socket mail-owner-approval.socket mail-owner-caddy-bridge.socket mail-manager-caddy-bridge.socket mail-manager-remote.service mail-manager-ledger-wal.service mail-crm-status.timer mail-crm-prepare.socket)
-for s in "${services[@]}";do systemctl is-active --quiet "$s";done
-for p in "$ROOT" "$RUN" "$STATE" "$GD" "$OD" "/etc/systemd/system/$GATE.d/zz-pdf-pilot.conf" "/etc/systemd/system/$OWNER.d/zz-pdf-pilot.conf";do test ! -e "$p";test ! -L "$p";done
+for s in "${services[@]}";do
+  systemctl is-active --quiet "$s" || { printf "PDF_PILOT_REQUIRED_SERVICE_INACTIVE=%s\n" "$s" >&2;exit 1; }
+done
+for p in "$ROOT" "$RUN" "$STATE" "$GD" "$OD" "/etc/systemd/system/$GATE.d/zz-pdf-pilot.conf" "/etc/systemd/system/$OWNER.d/zz-pdf-pilot.conf";do
+  if [ -e "$p" ] || [ -L "$p" ];then printf "PDF_PILOT_PATH_COLLISION=%s\n" "$p" >&2;exit 1;fi
+done
 # A bare @.service template is not a valid instantiated unit for systemctl show.
 # Check installed unit files (including templates), then any loaded instances.
-UNIT_FILES="$(systemctl list-unit-files --no-legend --no-pager 'mail-pdf-pilot*')"
-LOADED_UNITS="$(systemctl list-units --all --no-legend --no-pager 'mail-pdf-pilot*')"
-test -z "$UNIT_FILES"
-test -z "$LOADED_UNITS"
+# Query the complete inventories: systemd can return a nonzero status
+# when a supplied glob matches nothing, which is the desired clean baseline.
+# Keep genuine enumeration errors fatal; filter names only after success.
+UNIT_FILES="$(systemctl list-unit-files --full --no-legend --no-pager)"
+LOADED_UNITS="$(systemctl list-units --all --plain --full --no-legend --no-pager)"
+COLLISIONS="$(printf '%s\n%s\n' "$UNIT_FILES" "$LOADED_UNITS" | awk '$1 ~ /^mail-pdf-pilot/ {print $1}' | sort -u)"
+if [ -n "$COLLISIONS" ];then
+  printf 'PDF_PILOT_UNIT_COLLISION:\n%s\n' "$COLLISIONS" >&2
+  exit 1
+fi
 for u in mail-pdf-pilot.socket mail-pdf-pilot-intake.socket "$TIMER.timer" "$TIMER.service";do
   test "$(systemctl show "$u" -p LoadState --value)" = not-found
 done
@@ -83,7 +93,7 @@ test "$(systemctl show "$OWNER" -p User --value)" = mail-manager-owner
 # Reuse the previously dedicated PDF identity; never create an account here.
 GU="$(id -u mail-manager-oauth)"
 OU="$(id -u mail-manager-owner)"
-WU="$(id -u mail-pdf-digest)"
+WU="$(id -u mail-pdf-digest)" || { echo PDF_PILOT_DEDICATED_UID_MISSING >&2;exit 1; }
 test "$GU" -gt 0
 test "$OU" -gt 0
 test "$WU" -gt 0
@@ -93,6 +103,7 @@ test "$OU" != "$WU"
 test "$(id -gn mail-pdf-digest)" = mail-pdf-digest
 test "$(id -Gn mail-pdf-digest)" = mail-pdf-digest
 test -z "$(ps -u "$WU" -o pid= || true)"
+echo PDF_PILOT_DEDICATED_IDENTITIES_OK
 # Exact installed runtime and feature flags, no credential output.
 python3 - "$(systemctl show "$GATE" -p MainPID --value)" "$(systemctl show "$OWNER" -p MainPID --value)" <<'PY'
 import os,sys
@@ -102,10 +113,10 @@ for pid,root,args,flags in [
     assert pid.isdecimal() and int(pid)>0
     base="/proc/"+pid
     expected=[b"/usr/bin/node",(root+"/"+args[0]).encode(),*[a.encode() for a in args[1:]],b""]
-    assert open(base+"/cmdline","rb").read().split(b"\0")==expected
-    assert os.path.realpath(base+"/cwd")==os.path.realpath(root)
+    assert open(base+"/cmdline","rb").read().split(b"\0")==expected, "INSTALLED_ENTRYPOINT_MISMATCH: "+root
+    assert os.path.realpath(base+"/cwd")==os.path.realpath(root), "INSTALLED_WORKDIR_MISMATCH: "+root
     env=dict(x.split(b"=",1) for x in open(base+"/environ","rb").read().split(b"\0") if b"=" in x)
-    assert all(env.get(k.encode())==b"1" for k in flags)
+    assert all(env.get(k.encode())==b"1" for k in flags), "REQUIRED_FEATURE_DISABLED: "+root
     assert all(env.get(k,b"0")==b"0" for k in (b"MAIL_OAUTH_PDF_PILOT",b"MAIL_OWNER_PDF_PILOT",b"MAIL_OAUTH_PDF_REFERENCE",b"MAIL_MANAGER_SEND_ENABLED",b"MAIL_MANAGER_REVIEWED_SEND_ENABLED"))
 print("PDF_PILOT_ORIGINAL_RUNTIME_OK")
 PY

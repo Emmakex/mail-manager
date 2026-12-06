@@ -336,3 +336,8 @@ Operator script `ops/ovh-mail-pdf-pilot.sh` stages reviewed runtime from exact c
 ## 11G.6 — OVH template-query correction
 
 Operator run of 6bcb6c1021320af24ecf932c013caeab3b4436ab on 2026-12-06 passed the read-only preflight but stopped at line 64: systemctl show rejects a bare @.service template. No candidate units or service changes had been reached. Use list-unit-files for all matching unit names/templates and list-units --all for loaded instances, retain show checks for concrete sockets and timer/service. Also make each UID comparison individually fail closed and make rollback require an explicitly successful readiness probe and stopped sockets. CI 47676555628 for the previous candidate succeeded, but syntax checking did not detect the OVH template-query error. Corrected runtime execution pending; no new lab phase, no change to transfer permission or egress policy.
+
+
+## 11G.6 — Empty inventory correction
+
+Operator output for 2e72ccaff98d86ff5d4ad24e6d2ae6e0f82bface: OVH preflight passed, then script stopped at line 66 (filtered list-unit-files command). Exact exit status and stderr were not separately captured; likely empty-glob nonzero behavior. Previous CI 47677135790 succeeded. Enumerate complete unit-file and loaded-unit inventories without glob arguments, fail on genuine enumeration errors, then filter the exact pilot prefix locally and report any colliding unit names. Preserve concrete unit and path checks; add redacted failure markers for service availability, directory collisions, dedicated UID and runtime baseline. No execution of activation code was reached. No extra laboratory milestone. Corrected CI and actual OVH execution pending.
