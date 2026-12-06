@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+# Candidate only; do not activate before exact edge and ingress verification.
+[Unit]
+Description=Private Caddy socket for Mail Manager owner review
+[Socket]
+ListenStream=/srv/kairoseth/edge/sites/.mail-owner-web.sock
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+RemoveOnStop=yes
+Service=mail-owner-caddy-bridge.service
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+# Dedicated virtual host, not a replacement for mcp.kairoseth.com.
+mail-mcp.kairoseth.com {
+    reverse_proxy unix//etc/caddy/sites/.mail-manager-gateway.sock {
+        header_up Host mail-mcp.kairoseth.com
+        header_up -Forwarded
+        header_up -X-Forwarded-For
+        header_up -X-Forwarded-Host
+        header_up -X-Forwarded-Proto
+    }
+}

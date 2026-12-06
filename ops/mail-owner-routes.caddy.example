@@ -1,0 +1,43 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+# Candidate fragment INSIDE the existing mail-mcp.kairoseth.com site block.
+# Preserve existing TLS, logging policy, OAuth routes and fallback unchanged.
+# A direct public TCP peer must be verified before trusting remote.host.
+@owner_review_get {
+    method GET
+    path /owner/review /owner/logout
+}
+@owner_review_post {
+    method POST
+    path /owner/login /owner/begin /owner/reject /owner/logout
+}
+@owner_namespace path /owner /owner/*
+route {
+    handle @owner_review_get {
+        reverse_proxy unix//etc/caddy/sites/.mail-owner-web.sock {
+            header_up Host mail-mcp.kairoseth.com
+            header_up -Forwarded
+            header_up -X-Forwarded-For
+            header_up -X-Forwarded-Host
+            header_up -X-Forwarded-Proto
+            header_up X-Mail-Owner-Client-IP {http.request.remote.host}
+        }
+    }
+    handle @owner_review_post {
+        request_body {
+            max_size 4KB
+        }
+        reverse_proxy unix//etc/caddy/sites/.mail-owner-web.sock {
+            header_up Host mail-mcp.kairoseth.com
+            header_up -Forwarded
+            header_up -X-Forwarded-For
+            header_up -X-Forwarded-Host
+            header_up -X-Forwarded-Proto
+            header_up X-Mail-Owner-Client-IP {http.request.remote.host}
+        }
+    }
+    handle @owner_namespace {
+        respond 404
+    }
+    # The existing gateway reverse_proxy MUST be moved into the final
+    # fallback handle here by the reviewed deployment tool, not duplicated.
+}

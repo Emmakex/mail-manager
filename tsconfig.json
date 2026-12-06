@@ -7,11 +7,15 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
   "include": [
     "src/**/*.ts",
     "test/**/*.ts",
-    "ops/approve-reviewed.ts"
+    "ops/approve-reviewed.ts",
+    "ops/publish-owner-approval.ts",
+    "ops/owner-approval-lab.ts",
+    "ops/owner-live-readonly-probe.ts"
   ]
 }

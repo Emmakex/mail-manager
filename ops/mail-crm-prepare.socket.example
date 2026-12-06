@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+[Unit]
+Description=Private Mail Manager CRM preparation socket
+After=systemd-tmpfiles-setup.service
+[Socket]
+ListenStream=/run/mail-crm-prepare.sock
+SocketUser=root
+SocketGroup=mail-manager-oauth
+SocketMode=0660
+Accept=yes
+MaxConnections=1
+Backlog=4
+RemoveOnStop=yes
+TriggerLimitIntervalSec=60s
+TriggerLimitBurst=20
+[Install]
+WantedBy=sockets.target

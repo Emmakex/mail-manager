@@ -1,0 +1,32 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+# Candidate only; verify installed config permissions and service identity.
+[Unit]
+Description=Mail Manager dedicated IMAP read broker
+After=network-online.target
+[Service]
+Type=simple
+User=mail-manager
+Group=mail-manager
+WorkingDirectory=/opt/mail-manager-oauth/current
+Environment=NODE_ENV=production
+Environment=MAIL_MANAGER_CONFIG=/etc/mail-manager/mailboxes.json
+EnvironmentFile=/etc/mail-manager/staging.env
+UnsetEnvironment=MAIL_MANAGER_OUTBOX MAIL_MANAGER_SEND_ENABLED MAIL_MANAGER_REVIEWED_SEND_ENABLED MAIL_MANAGER_STAGING_TOKEN MAIL_MANAGER_REMOTE_TOKEN NODE_OPTIONS HTTP_PROXY HTTPS_PROXY ALL_PROXY
+ExecStart=/usr/bin/node /opt/mail-manager-oauth/current/src/mailbox-read-worker.ts
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+InaccessiblePaths=/var/lib/mail-manager /etc/mail-manager/approvals
+TasksMax=32
+MemoryMax=192M
+TimeoutStopSec=15s

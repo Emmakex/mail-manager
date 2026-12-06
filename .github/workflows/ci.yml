@@ -20,10 +20,79 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Dependency license inventory
         run: node --input-type=module -e 'import fs from "node:fs"; const lock=JSON.parse(fs.readFileSync("package-lock.json","utf8")); const allowed=new Set(["MIT","MIT-0","Apache-2.0","ISC","(MIT OR EUPL-1.1+)"]); for(const [p,v] of Object.entries(lock.packages)) if(p){console.log("LICENSE",p,v.version,v.license??"REVIEW_REQUIRED"); if(!allowed.has(v.license))process.exitCode=1;}'
-      - run: bash -n ops/preflight.sh
+      - run: bash -n ops/preflight.sh && bash -n ops/ovh-oauth-preflight.sh && bash -n ops/mail-issuer-lab.sh && bash -n ops/ovh-identity-backup.sh && bash -n ops/ovh-oauth-edge-check.sh
+      - name: Validate exact staged gateway TypeScript outside package context
+        run: |
+          bash -n ops/ovh-mail-prepare-gateway-install.sh
+          python3 -m py_compile ops/mail-private-oauth-smoke.py
+          # Checkout is shallow; fetch the exact already-certified runtime commit.
+          git fetch --no-tags --depth=1 origin 22dd5fbaf23f33c09c0af362a40be6be92ceac75
+          bash ops/ovh-mail-prepare-gateway-install.sh --check-only
+          bash -n ops/ovh-mail-consent-install.sh
+          git fetch --no-tags --depth=1 origin 249c1e47b7d1b8065a99aeb7a451fe4aae6a9e2e
+          bash ops/ovh-mail-consent-install.sh --check-only
+      - name: Validate pinned private owner installer staging
+        run: |
+          bash -n ops/ovh-mail-owner-private-install.sh
+          bash -n ops/ovh-mail-owner-private-recover.sh
+          bash -n ops/ovh-mail-owner-approval-lab.sh
+          bash -n ops/ovh-mail-owner-live-readonly.sh
+          bash -n ops/ovh-mail-owner-browser-upgrade.sh
+          bash -n ops/ovh-mail-owner-edge-preflight.sh
+          bash -n ops/ovh-mail-owner-edge-restricted.sh
+          bash -n ops/ovh-mail-owner-edge-diagnostic.sh
+          bash -n ops/ovh-mail-owner-broker-stage.sh
+          bash -n ops/ovh-mail-owner-broker-boundary.sh
+          bash -n ops/ovh-mail-owner-approval-enable.sh
+          bash -n ops/ovh-mail-pdf-sandbox-lab.sh
+          python3 -m py_compile ops/pdf-digest-sandbox-probe.py
+          PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_approve.py'
+          python3 -m py_compile ops/owner-approval-boundary-probe.py ops/pdf-digest-broker.py
+          python3 -m py_compile ops/owner-approval-production-guard.py
+          PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_diagnostic.py'
+          PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_restricted.py'
+          PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_candidate.py'
+          python3 -m py_compile ops/owner-live-readonly-guard.py
+          python3 -m py_compile ops/owner-approval-lab-guard.py
+          git fetch --no-tags --depth=1 origin ae8a4baddf72a96559a9b4c6c9ddf124f5abc0e9
+          bash ops/ovh-mail-owner-private-install.sh --check-only
       - run: npm run check
       - run: npm test
+      - name: Real isolated Chromium HTTPS owner forms
+        timeout-minutes: 2
+        run: |
+          export MAIL_CI_CHROME="$(command -v google-chrome || command -v chromium)"
+          test -x "$MAIL_CI_CHROME"
+          node --check ops/owner-browser-lab.mjs
+          node ops/owner-browser-lab.mjs
+      - name: Recovery operator syntax check
+        run: bash -n ops/ovh-keycloak-admin-recovery.sh
+      - name: Operator migration syntax check
+        run: python3 -m py_compile ops/ovh-mail-prepare-scope.py ops/mail_prepare_scope.py ops/ovh-mail-admin-cleanup.py
+      - name: Temporary admin identity binding tests
+        run: PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_mail_admin_identity.py'
+      - name: Owner approval socket peer and framing tests
+        run: python3 -m unittest discover -s ops -p 'test_owner_approval_broker.py'
+      - name: PDF digest broker peer and framing tests
+        run: python3 -m unittest discover -s ops -p 'test_pdf_digest_broker.py'
       - name: CRM bridge offline unit tests
         run: python3 -m unittest discover -s bridge -p 'test_*.py'
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=high
+
+  issuer-lab:
+    if: github.event_name == 'pull_request' && github.head_ref == 'upgrade/mcp-oauth-recovery' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Real isolated Keycloak issuer and MCP status integration
+        run: bash ops/mail-issuer-lab.sh

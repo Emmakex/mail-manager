@@ -1,0 +1,12 @@
+# Candidate: separate from OAuth ledger socket; group must contain only owner service.
+[Unit]
+Description=Private owner draft read socket
+[Socket]
+ListenStream=/run/mail-owner-draft.sock
+SocketUser=root
+SocketGroup=mail-manager-owner
+SocketMode=0660
+RemoveOnStop=yes
+Service=mail-owner-draft.service
+[Install]
+WantedBy=sockets.target
