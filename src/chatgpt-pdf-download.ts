@@ -32,31 +32,83 @@ export function activePdfPermit(raw:unknown,now=Date.now()):PdfDownloadPermit{
     typeof p.expiresAt!=='number'||!Number.isSafeInteger(p.expiresAt)||p.expiresAt<=now||p.expiresAt-now>900000)throw denied();
   return {host:p.host,expiresAt:p.expiresAt};
 }
-// Candidate only: deploy in a separate restricted worker, not OAuth gateway.
-// IPv4, exact reviewed host, pin numeric destination with original TLS SNI.
-export async function retrieveChatGPTPdf(raw:string,permit:PdfDownloadPermit,declaredMime?:string){
+// Candidate only; legacy entry point is not an authorization boundary.
+// Dependency injection is for trusted offline tests, never caller-controlled MCP inputs.
+type Reply=Parameters<typeof collectPdfReply>[0];
+export type PdfPinnedTarget=Readonly<{address:string;host:string;path:string}>;
+export type PdfTransport=Readonly<{
+  resolve4:(host:string,signal:AbortSignal)=>Promise<string[]>;
+  open:(target:PdfPinnedTarget,signal:AbortSignal)=>Promise<Readonly<{reply:Reply;close:()=>void}>>;
+}>;
+function nodeTransport():PdfTransport{
+  return {
+    async resolve4(host,signal){
+      const resolver=new Resolver({timeout:2000,tries:1});
+      const cancel=()=>resolver.cancel();
+      if(signal.aborted)throw denied();
+      signal.addEventListener('abort',cancel,{once:true});
+      try{return await resolver.resolve4(host);}
+      finally{signal.removeEventListener('abort',cancel);resolver.cancel();}
+    },
+    open(target,signal){
+      return new Promise((resolve,reject)=>{
+        if(signal.aborted){reject(denied());return;}
+        const req=request({hostname:target.address,port:443,servername:target.host,
+          checkServerIdentity:(_host,cert)=>checkServerIdentity(target.host,cert),rejectUnauthorized:true,
+          method:'GET',path:target.path,agent:false,signal,maxHeaderSize:16384,
+          headers:{host:target.host,accept:'application/pdf','accept-encoding':'identity'}},res=>{
+          for(const name of ['content-type','content-length','content-encoding','content-range']){
+            if(res.rawHeaders.filter((v,i)=>i%2===0&&v.toLowerCase()===name).length>1){res.destroy();reject(denied());return;}
+          }
+          // Retain an error listener even if cancellation arrives before collection.
+          res.on('error',()=>{});
+          resolve({reply:{status:res.statusCode??0,headers:res.headers,body:res},close:()=>{res.destroy();req.destroy();}});
+        });
+        req.on('error',()=>reject(denied()));req.setTimeout(4000,()=>req.destroy());req.end();
+      });
+    }
+  };
+}
+// Transport-level controls, not proof of authorization or provider provenance.
+// An authorized consumer must supply the revocation signal and independent digest.
+export async function retrievePdfWithTransport(raw:string,permit:PdfDownloadPermit,declaredMime:string|undefined,transport:PdfTransport,external?:AbortSignal,expectedSha256?:string){
   const p=activePdfPermit(permit),u=reviewedPdfTarget(raw,p.host);
   if(declaredMime!==undefined&&declaredMime!=='application/pdf')throw denied();
-  const resolver=new Resolver({timeout:2000,tries:1});
+  if(expectedSha256!==undefined&&!/^[a-f0-9]{64}$/.test(expectedSha256))throw denied();
   const controller=new AbortController();
-  const timer=setTimeout(()=>{controller.abort();resolver.cancel();},Math.min(12000,p.expiresAt-Date.now()));
+  const cancel=()=>controller.abort();
+  if(external?.aborted)throw denied();
+  external?.addEventListener('abort',cancel,{once:true});
+  const started=Date.now(),limit=Math.min(12000,p.expiresAt-started);
+  let last=started;
+  const check=()=>{
+    const now=Date.now();
+    if(controller.signal.aborted||now<last||now>=p.expiresAt||now-started>=limit){cancel();throw denied();}
+    last=now;
+  };
+  const timer=setTimeout(cancel,Math.max(0,limit));
+  let close:(()=>void)|undefined,bytes:Buffer|undefined,success=false;
   try{
-    const addresses=await resolver.resolve4(u.hostname);
-    if(controller.signal.aborted||Date.now()>=p.expiresAt||!addresses.length||addresses.length>32||addresses.some(a=>!publicPdfIpv4(a)))throw denied();
-    const bytes=await new Promise<Buffer>((resolve,reject)=>{
-      const req=request({hostname:addresses[0],port:443,servername:u.hostname,
-        checkServerIdentity:(_host,cert)=>checkServerIdentity(u.hostname,cert),rejectUnauthorized:true,
-        method:'GET',path:u.pathname+u.search,agent:false,signal:controller.signal,maxHeaderSize:16384,
-        headers:{host:u.hostname,accept:'application/pdf','accept-encoding':'identity'}},res=>{
-        for(const name of ['content-type','content-length','content-encoding','content-range']){
-          if(res.rawHeaders.filter((v,i)=>i%2===0&&v.toLowerCase()===name).length>1){res.destroy();reject(denied());return;}
-        }
-        void collectPdfReply({status:res.statusCode??0,headers:res.headers,body:res}).then(resolve,()=>{res.destroy();reject(denied());});
-      });
-      req.on('error',()=>reject(denied()));req.setTimeout(4000,()=>req.destroy());req.end();
-    });
-    if(controller.signal.aborted||Date.now()>=p.expiresAt)throw denied();
-    return {bytes,size:bytes.length,sha256:sha256(bytes),mime:'application/pdf' as const};
+    check();
+    const addresses=await transport.resolve4(u.hostname,controller.signal);
+    check();
+    if(!Array.isArray(addresses)||!addresses.length||addresses.length>32||addresses.some(a=>!publicPdfIpv4(a)))throw denied();
+    const opened=await transport.open(Object.freeze({address:addresses[0],host:u.hostname,path:u.pathname+u.search}),controller.signal);
+    close=opened.close;check();
+    bytes=await collectPdfReply(opened.reply,check);
+    check();
+    const hash=sha256(bytes);
+    if(expectedSha256!==undefined&&hash!==expectedSha256)throw denied();
+    success=true;
+    return {bytes,size:bytes.length,sha256:hash,mime:'application/pdf' as const};
   }catch{throw denied();}
-  finally{clearTimeout(timer);resolver.cancel();}
+  finally{
+    clearTimeout(timer);external?.removeEventListener('abort',cancel);
+    cancel();try{close?.();}catch{/* cleanup best effort */}
+    if(!success)bytes?.fill(0);
+  }
+}
+// Legacy compatibility only. Do not deploy the host-only worker for a live pilot.
+export async function retrieveChatGPTPdf(raw:string,permit:PdfDownloadPermit,declaredMime?:string,signal?:AbortSignal,expectedSha256?:string){
+  return retrievePdfWithTransport(raw,permit,declaredMime,nodeTransport(),signal,expectedSha256);
 }
