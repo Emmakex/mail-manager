@@ -240,3 +240,14 @@ Commit 09111438d3a684bd9dc4a2f21309a51da36a8460; CI 47665951355, checks job 1461
 ## 11G.4-D9 — Full-duplex cancellation candidate
 
 Replace only the new synthetic channel's half-close framing with length-delimited full-duplex framing. Peer must remain connected and silent while the fixed child runs. Broker monitors actual Unix disconnect, half-close, trailing input and deadline concurrently with bounded nonblocking stdin/stdout; kills and reaps child on denial. Existing UID gate and strict receipt checks retained, original legacy broker unchanged. Four Python tests cover success, trailing/half-close denial, actual running child killed and reaped after disconnect, and output bound. Existing CI socket activation now exercises the new framing. CI pending. Cancellation is process-level in this synthetic path, not proof of actual network cancellation or reversal of bytes already transferred. No production service changes, actual PDF transfer, network allowance or send. Before live pilot, certify exact OVH boundary and independent owner action with actual host reference.
+
+
+## 11G.4-D9 — Certification
+
+Commit eb4e813ce198d7efed4f9b5732030fe1a2f3125c; CI 47666185515, checks job 146134572581: 164 Node tests passed with no failures/skips. Four cancellation tests passed; the separated identity and private Unix socket markers passed again. Production dependency audit reported zero vulnerabilities. Conditional issuer-lab job skipped.
+
+## 11G.4-E — OVH readiness preflight
+
+Prepare a read-only operator preflight for kairoseth-devops-01. It verifies the original active gateway directory, existing owner web and approval socket, absence of legacy PDF sockets and new temporary units/staging, Node 24+, Python Unix peer and poll facilities, and distinct existing owner/OAuth UIDs. It reads no credentials, performs no external networking, installs no unit or package, and changes no service or permission. No execution claimed; run on OVH separately and report only markers. CI checks script syntax and exact lab regression tests, not OVH itself.
+
+Next gate: after preflight, review an exact temporary OVH synthetic test using the distinct worker identity and existing owner-side boundary, root-owned reviewed code and integrity-pinned Zod archive, no live IP egress, no gateway replacement, verified cleanup and before/after production service state. The live pilot is not ready merely because the lab is green: it additionally needs a real owner-authorized issuer path (not simulated password), a single selected actual host reference with independently known digest, reviewed exact network permit, worker enforcement, and explicit owner authorization. No production deployment or real transfer approved.
