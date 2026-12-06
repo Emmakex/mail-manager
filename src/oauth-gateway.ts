@@ -88,7 +88,9 @@ export async function startMailGateway(dir:string,caPath:string,port=18082,prepa
   const reads=process.env.MAIL_OAUTH_READS==='1'?createMailboxReadClient():undefined;
   const ledger=process.env.MAIL_OAUTH_LEDGER_READS==='1'?createLedgerReadClient():undefined;
   const prepare=allowPrepare?createCrmPrepareClient(prepareSocket):undefined;
-  const inner=makeStatusLab(policy,reads,ledger,prepare),innerPort=await bind(inner,0);
+  // Explicit reference-only opt-in. Never wire a digest client into this gateway.
+  const referenceOnly=process.env.MAIL_OAUTH_PDF_REFERENCE==='1';
+  const inner=makeStatusLab(policy,reads,ledger,prepare,referenceOnly),innerPort=await bind(inner,0);
   const trace=makeConnectionTrace(process.env.MAIL_OAUTH_TRACE==='1');
   let active=0;
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:16384},(req,res)=>{
