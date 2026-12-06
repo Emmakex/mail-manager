@@ -4,7 +4,9 @@ import {Resolver} from 'node:dns/promises';
 import {request} from 'node:https';
 import {isIP,BlockList} from 'node:net';
 import {checkServerIdentity} from 'node:tls';
-import {MAX_PDF,sha256} from './reviewed-send.ts';
+import {sha256} from './reviewed-send.ts';
+import {collectPdfReply} from './pdf-reply-collector.ts';
+export {collectPdfReply} from './pdf-reply-collector.ts';
 const blocked=new BlockList();
 for(const [ip,prefix] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.0.2.0',24],['192.88.99.0',24],['192.168.0.0',16],['198.18.0.0',15],['198.51.100.0',24],['203.0.113.0',24],['224.0.0.0',3]] as const)blocked.addSubnet(ip,prefix,'ipv4');
 const dnsName=/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -21,26 +23,6 @@ export function reviewedPdfTarget(raw:string,host:string){
   const u=parsePdfReferenceUrl(raw);
   if(u.hostname!==host)throw denied();
   return u;
-}
-type Reply=Readonly<{status:number;headers:Record<string,string|string[]|undefined>;body:AsyncIterable<Uint8Array>}>;
-export async function collectPdfReply(r:Reply):Promise<Buffer>{
-  const h=r.headers,length=h['content-length'];
-  if(r.status!==200||h['content-type']!=='application/pdf'||h['content-range']!==undefined||
-      (h['content-encoding']!==undefined&&h['content-encoding']!=='identity')||
-      (length!==undefined&&(typeof length!=='string'||!/^[1-9]\d{0,7}$/.test(length)||Number(length)>MAX_PDF)))throw denied();
-  const chunks:Buffer[]=[];let size=0;
-  for await(const chunk of r.body){
-    if(!(chunk instanceof Uint8Array))throw denied();
-    size+=chunk.byteLength;if(size>MAX_PDF)throw denied();
-    if(chunk.byteLength)chunks.push(Buffer.from(chunk));
-  }
-  if(size<5||(length!==undefined&&size!==Number(length)))throw denied();
-  const bytes=Buffer.concat(chunks,size);
-  // Format signature and a final EOF marker are basic sanity checks only,
-  // not structural PDF validation, malware screening or provenance.
-  if(bytes.subarray(0,5).toString('ascii')!=='%PDF-'||
-     !/%%EOF[\x09\x0a\x0c\x0d\x20]*$/.test(bytes.subarray(-1024).toString('latin1')))throw denied();
-  return bytes;
 }
 export type PdfDownloadPermit=Readonly<{host:string;expiresAt:number}>;
 export function activePdfPermit(raw:unknown,now=Date.now()):PdfDownloadPermit{

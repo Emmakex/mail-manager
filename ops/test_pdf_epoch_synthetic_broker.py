@@ -33,10 +33,20 @@ class EpochBrokerTest(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory(prefix="pdf-epoch-broker-")
         self.addCleanup(self.tmp.cleanup)
         self.calls=0
+        self.last_worker_failure=None
         self.payload=json.loads(subprocess.run(["node","--input-type=module","-e",BOOT,self.tmp.name,EXPECTED],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,timeout=15).stdout)
     def worker(self,raw):
         self.calls+=1
-        p=subprocess.run(["node",str(ROOT/"test/fixtures/pdf-epoch-worker.ts")],input=raw,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=15,check=True,cwd=ROOT)
+        p=subprocess.run(["node",str(ROOT/"test/fixtures/pdf-epoch-worker.ts")],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,check=False,cwd=ROOT)
+        if p.returncode:
+            # Synthetic tests only: fixed classifications, never print raw stderr/input.
+            if b"ERR_MODULE_NOT_FOUND" in p.stderr:kind="MODULE_NOT_FOUND"
+            elif b"ERR_UNSUPPORTED" in p.stderr:kind="UNSUPPORTED_RUNTIME"
+            elif b"uv_" in p.stderr or b"c-ares" in p.stderr:kind="RUNTIME_INIT"
+            elif p.stdout==b'{"error":"PDF synthetic worker rejected."}':kind="EXPECTED_GENERIC_DENIAL"
+            else:kind="OTHER"
+            self.last_worker_failure=(p.returncode,kind)
+            raise ValueError("worker failed")
         if not 0<len(p.stdout)<=4096:raise ValueError("size")
         return json.loads(p.stdout)
     def invoke(self,wire,uid=None,run=None):
@@ -65,7 +75,7 @@ class EpochBrokerTest(unittest.TestCase):
         return struct.pack("!I",len(raw))+raw
     def test_real_worker_redacted_digest_and_replay(self):
         result=self.invoke(self.wire())
-        self.assertEqual(result,{"ok":True,"result":{"syntheticIntegrityVerified":True,"size":len(FIXTURE),"sha256":EXPECTED,"mime":"application/pdf",**{k:False for k in broker._FALSE}}})
+        self.assertEqual(result,{"ok":True,"result":{"syntheticIntegrityVerified":True,"size":len(FIXTURE),"sha256":EXPECTED,"mime":"application/pdf",**{k:False for k in broker._FALSE}}},str(self.last_worker_failure))
         for secret in (self.payload["nonce"],self.payload["master"],"synthetic-secret","fixture-id"):
             self.assertNotIn(secret,json.dumps(result))
         self.assertFalse(self.invoke(self.wire())["ok"])
@@ -74,7 +84,7 @@ class EpochBrokerTest(unittest.TestCase):
         for wire,uid in ((self.wire(),os.getuid()+1),(self.wire()+b"x",os.getuid()),(struct.pack("!I",16385),os.getuid()),(struct.pack("!I",100)+b"x",os.getuid())):
             self.assertFalse(self.invoke(wire,uid)["ok"])
         self.assertEqual(self.calls,0)
-        self.assertTrue(self.invoke(self.wire())["ok"])
+        self.assertTrue(self.invoke(self.wire())["ok"],str(self.last_worker_failure))
     def test_bound_reference_mismatch_burns_nonce(self):
         p={**self.payload,"reference":{**self.payload["reference"],"file_id":"different"}}
         self.assertFalse(self.invoke(self.wire(p))["ok"])

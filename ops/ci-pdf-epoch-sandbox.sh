@@ -29,7 +29,7 @@ trap cleanup EXIT
 sudo chmod 0755 "$STAGE"
 sudo install -d -m 0755 "$STAGE/src" "$STAGE/test/fixtures" "$STAGE/ops" "$STAGE/node_modules"
 # Explicit allowlist of source files only; no checkout metadata, secrets or production configuration.
-for f in package.json src/pdf-epoch-fenced-lab.ts src/pdf-durable-review-lab.ts src/pdf-synthetic-integration-lab.ts src/pdf-reference-only.ts src/chatgpt-pdf-download.ts src/reviewed-send.ts src/outbox.ts test/fixtures/pdf-epoch-worker.ts test/pdf-epoch-worker.test.ts ops/pdf-digest-broker.py ops/pdf-epoch-synthetic-broker.py ops/test_pdf_epoch_synthetic_broker.py ops/pdf-epoch-sandbox-ci.py;do
+for f in package.json src/pdf-epoch-fenced-lab.ts src/pdf-durable-review-lab.ts src/pdf-synthetic-integration-lab.ts src/pdf-reference-only.ts src/pdf-reply-collector.ts src/reviewed-send.ts src/outbox.ts test/fixtures/pdf-epoch-worker.ts test/pdf-epoch-worker.test.ts ops/pdf-digest-broker.py ops/pdf-epoch-synthetic-broker.py ops/test_pdf_epoch_synthetic_broker.py ops/pdf-epoch-sandbox-ci.py;do
   git ls-files --error-unmatch "$f" >/dev/null
   test -f "$f" && test ! -L "$f"
   sudo install -m 0644 "$f" "$STAGE/$f"

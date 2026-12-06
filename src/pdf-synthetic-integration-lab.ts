@@ -2,7 +2,7 @@
 // 11G.4-C: offline integration only. No MCP registration or live transport.
 // The local harness supplies a synthetic in-memory response, identity and review.
 import {createHash,timingSafeEqual} from 'node:crypto';
-import {collectPdfReply} from './chatgpt-pdf-download.ts';
+import {collectPdfReply} from './pdf-reply-collector.ts';
 import {DurablePdfReviewLab} from './pdf-durable-review-lab.ts';
 
 type Binding=Parameters<DurablePdfReviewLab['consumeSynthetic']>[2];

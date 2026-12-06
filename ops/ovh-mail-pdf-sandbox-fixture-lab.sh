@@ -62,6 +62,10 @@ mkdir -p "$WORK/stage/ops" "$WORK/stage/src" "$WORK/stage/node_modules/zod"
 for f in package.json package-lock.json ops/pdf-digest-lab.ts src/chatgpt-pdf-download.ts src/pdf-digest-protocol.ts src/reviewed-send.ts src/outbox.ts;do
   git show "$REF:$f" > "$WORK/stage/$f"
 done
+# Newer candidates split the collector; preserve old pinned fixture compatibility.
+if git cat-file -e "$REF:src/pdf-reply-collector.ts" 2>/dev/null;then
+  git show "$REF:src/pdf-reply-collector.ts" > "$WORK/stage/src/pdf-reply-collector.ts"
+fi
 test "$(/usr/bin/node -p 'Number(process.versions.node.split(".")[0])>=24')" = true
 VERSION="$(python3 - "$WORK/stage/package-lock.json" <<'PY'
 import json,sys,re
