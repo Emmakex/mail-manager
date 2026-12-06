@@ -13,12 +13,13 @@ export class PdfOwnerPilot{
   readonly #sessions:OwnerSessions;
   readonly #permit:PilotPermit;
   readonly #dispatch:PilotDispatch;
+  readonly #consumeOffer?:()=>void;
   readonly #key=randomBytes(32);
   #pending?:Plan;
   #used=false;
   #closed=false;
-  constructor(sessions:OwnerSessions,permit:unknown,dispatch:PilotDispatch){
-    this.#sessions=sessions;this.#permit=parsePilotPermit(permit);this.#dispatch=dispatch;
+  constructor(sessions:OwnerSessions,permit:unknown,dispatch:PilotDispatch,consumeOffer?:()=>void){
+    this.#sessions=sessions;this.#permit=parsePilotPermit(permit);this.#dispatch=dispatch;this.#consumeOffer=consumeOffer;
   }
   close(){this.#closed=true;this.#pending=undefined;this.#key.fill(0);}
   // Must only be reachable through the authenticated gateway's private peer boundary.
@@ -26,6 +27,7 @@ export class PdfOwnerPilot{
     try{
       if(this.#closed||this.#used)throw deny();
       this.#used=true; // Never replace a reference within this pilot instance.
+      this.#consumeOffer?.();
       const permit=parsePilotPermit(this.#permit);
       const reference=Object.freeze(pdfReferenceSchema.parse(raw));
       if(reference.mime_type!=='application/pdf'||parsePdfReferenceUrl(reference.download_url).hostname!==permit.host)throw deny();

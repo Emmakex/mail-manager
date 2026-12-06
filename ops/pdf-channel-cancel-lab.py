@@ -26,13 +26,13 @@ def read_request(conn):
     if poll.poll(0):raise ValueError("peer closed or trailing data")
     return data
 
-def run_child(conn,raw,argv,cwd,timeout=12):
+def run_child(conn,raw,argv,cwd,timeout=12,child_env=None):
     if not 0<len(raw)<=LIMIT:raise ValueError("request")
     poll=select.poll();poll.register(conn,_PEER_EVENTS)
     if poll.poll(0):raise ValueError("peer unavailable")
     deadline=time.monotonic()+timeout
     child=subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-        cwd=cwd,env={"PATH":os.environ.get("PATH","/usr/bin:/bin"),"LANG":"C.UTF-8"},close_fds=True)
+        cwd=cwd,env=child_env if child_env is not None else {"PATH":os.environ.get("PATH","/usr/bin:/bin"),"LANG":"C.UTF-8"},close_fds=True)
     try:
         infd=child.stdin.fileno();outfd=child.stdout.fileno()
         os.set_blocking(infd,False);os.set_blocking(outfd,False)
