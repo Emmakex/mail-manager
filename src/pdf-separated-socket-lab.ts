@@ -7,7 +7,7 @@ const envelope=z.strictObject({ok:z.literal(true),result:separatedPdfReceipt});
 const deny=()=>Error('PDF separated laboratory socket rejected.');
 export async function requestSeparatedPdfFixture(path:string,raw:SeparatedPdfRequest,signal:AbortSignal){
   const input=separatedPdfRequest.parse(raw);
-  if(!/^\/run\/mail-pdf-channel-ci\.[a-zA-Z0-9]+\/worker\.sock$/.test(path)||signal.aborted||Date.now()>=input.expiresAt)throw deny();
+  if(!/^\/run\/mail-pdf-channel-(?:ci|ovh)\.[a-zA-Z0-9]+\/worker\.sock$/.test(path)||signal.aborted||Date.now()>=input.expiresAt)throw deny();
   const data=Buffer.from(JSON.stringify(input));
   if(data.length>16384)throw deny();
   const header=Buffer.alloc(4);header.writeUInt32BE(data.length);

@@ -7,11 +7,35 @@ spec=importlib.util.spec_from_file_location("synthetic_broker",root/"ops/pdf-epo
 broker=importlib.util.module_from_spec(spec);spec.loader.exec_module(broker)
 spec2=importlib.util.spec_from_file_location("cancel_channel",root/"ops/pdf-channel-cancel-lab.py")
 channel=importlib.util.module_from_spec(spec2);spec2.loader.exec_module(channel)
-if not str(root).startswith("/run/mail-pdf-channel-ci.") or len(sys.argv)!=2:
+if not str(root).startswith(("/run/mail-pdf-channel-ci.","/run/mail-pdf-channel-ovh.")) or len(sys.argv)!=2:
     raise SystemExit("CI_CHANNEL_ONLY")
 uid=int(sys.argv[1])
 if uid<=0 or os.getuid() in (0,uid) or not stat.S_ISSOCK(os.fstat(0).st_mode):
     raise SystemExit("DISTINCT_SOCKET_IDENTITY_REQUIRED")
+if str(root).startswith("/run/mail-pdf-channel-ovh."):
+    import errno
+    status=dict(line.split(":",1) for line in Path("/proc/self/status").read_text().splitlines() if ":" in line)
+    if status.get("NoNewPrivs","").strip()!="1" or int(status.get("CapEff","1").strip(),16)!=0:
+        raise SystemExit("PRIVILEGE_BOUNDARY_FAILED")
+    if not os.statvfs(root).f_flag & os.ST_RDONLY or not os.statvfs("/usr").f_flag & os.ST_RDONLY:
+        raise SystemExit("READONLY_MOUNT_REQUIRED")
+    try:
+        (root/"issuer/private").read_bytes()
+        raise SystemExit("ISSUER_READ_UNEXPECTEDLY_ALLOWED")
+    except PermissionError:pass
+    try:
+        fd=os.open(root/"issuer/private",os.O_WRONLY)
+        os.close(fd)
+        raise SystemExit("ISSUER_WRITE_UNEXPECTEDLY_ALLOWED")
+    except OSError as e:
+        if e.errno not in (errno.EACCES,errno.EPERM,errno.EROFS):raise
+    for family in (socket.AF_INET,socket.AF_INET6):
+        for kind in (socket.SOCK_STREAM,socket.SOCK_DGRAM):
+            try:
+                with socket.socket(family,kind):raise SystemExit("IP_SOCKET_UNEXPECTEDLY_AVAILABLE")
+            except OSError as e:
+                if e.errno not in (errno.EAFNOSUPPORT,errno.EPERM,errno.EACCES):raise
+    print("PDF_OVH_WORKER_UID_DAC_MOUNTS_NETWORK_OK",flush=True)
 loader="import {pathToFileURL} from 'node:url';await import(pathToFileURL(process.argv[1]).href);"
 def handle(conn):
     conn.settimeout(3)
