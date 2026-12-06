@@ -10,6 +10,7 @@ import {pathToFileURL} from 'node:url';
 import {createResourcePolicy} from './oauth-resource.ts';
 import {createIntrospector} from './oauth-introspection.ts';
 import {makeStatusLab} from './oauth-status-lab.ts';
+import {createPdfReceiptReader} from './pdf-pilot-receipts.ts';
 import {createPdfPilotIntakeClient} from './pdf-pilot-intake-socket.ts';
 import {createMailboxReadClient} from './mailbox-read-client.ts';
 import {createLedgerReadClient} from './ledger-read-client.ts';
@@ -93,8 +94,11 @@ export async function startMailGateway(dir:string,caPath:string,port=18082,prepa
   const pilotFlag=process.env.MAIL_OAUTH_PDF_PILOT??'0';
   if(pilotFlag!=='0'&&pilotFlag!=='1')throw Error('invalid PDF pilot flag');
   const pilot=pilotFlag==='1'?createPdfPilotIntakeClient():undefined;
+  const receiptFlag=process.env.MAIL_OAUTH_PDF_RECEIPTS??'0';
+  if(receiptFlag!=='0'&&receiptFlag!=='1')throw Error('invalid PDF receipt flag');
+  const pdfReceipt=pilot||receiptFlag==='1'?createPdfReceiptReader():undefined;
   const referenceOnly=process.env.MAIL_OAUTH_PDF_REFERENCE==='1'||!!pilot;
-  const inner=makeStatusLab(policy,reads,ledger,prepare,referenceOnly,undefined,undefined,pilot),innerPort=await bind(inner,0);
+  const inner=makeStatusLab(policy,reads,ledger,prepare,referenceOnly,undefined,undefined,pilot,pdfReceipt),innerPort=await bind(inner,0);
   const trace=makeConnectionTrace(process.env.MAIL_OAUTH_TRACE==='1');
   let active=0;
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:16384},(req,res)=>{

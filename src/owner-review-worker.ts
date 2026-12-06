@@ -13,6 +13,7 @@ import {makeOwnerReviewHttp} from './owner-review-http.ts';
 import {PdfOwnerPilot} from './pdf-owner-pilot.ts';
 import {readOwnerPdfPilotOffer,readReviewedPdfPilotPermit} from './pdf-pilot-owner-credential.ts';
 import {makePdfPilotIntakeSocket,PILOT_OWNER_SOCKET} from './pdf-pilot-intake-socket.ts';
+import {createPdfReceiptWriter} from './pdf-pilot-receipts.ts';
 import {dispatchPdfPilot} from './pdf-pilot-dispatch.ts';
 
 const STATE='/var/lib/mail-manager-owner',PORT=18084;
@@ -78,7 +79,7 @@ function main(){
       },readReviewedPdfPilotPermit,host=>{
         const fd=openSync('/run/mail-pdf-pilot/owner/observed-host',constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW|constants.O_WRONLY,0o600);
         try{writeSync(fd,host+'\n');fsyncSync(fd);}finally{closeSync(fd);}
-      });
+      },createPdfReceiptWriter());
       intake=makePdfPilotIntakeSocket(pilot);
     }
     stage='HTTP_SETUP';

@@ -27,6 +27,7 @@ ROOT=/opt/mail-manager-pdf-pilot
 REL="$ROOT/current"
 RUN=/run/mail-pdf-pilot
 STATE=/run/mail-pdf-pilot-state
+RECEIPTS=/var/lib/mail-manager-pdf-receipts
 SYS=/run/systemd/system
 GD="$SYS/$GATE.d/zz-pdf-pilot.conf"
 OD="$SYS/$OWNER.d/zz-pdf-pilot.conf"
@@ -205,6 +206,13 @@ PY
 printf 'PDF expected SHA-256: %s\nType ENABLE ONE PDF DIGEST PILOT to activate temporary intake: ' "$HASH"
 read -r confirm </dev/tty
 test "$confirm" = 'ENABLE ONE PDF DIGEST PILOT'
+# Persistent redacted receipts survive rollback. Gateway can traverse and
+# read exact receipt IDs only; it cannot enumerate or write. No deletion here.
+if [ ! -e "$RECEIPTS" ] && [ ! -L "$RECEIPTS" ];then
+  install -d -o mail-manager-owner -g mail-manager-oauth -m 2710 "$RECEIPTS"
+fi
+test -d "$RECEIPTS" && test ! -L "$RECEIPTS"
+test "$(stat -c '%U:%G:%a' "$RECEIPTS")" = mail-manager-owner:mail-manager-oauth:2710
 install -d -o root -g root -m 0755 "$ROOT" "$REL" "$REL/src" "$REL/ops" "$RUN"
 CREATED=1
 install -d -o mail-manager-owner -g mail-manager-owner -m 0700 "$RUN/owner"
@@ -235,7 +243,7 @@ ExecStart=
 ExecStart=/usr/bin/node /opt/mail-manager-pdf-pilot/current/src/owner-review-worker.ts
 Environment=MAIL_OWNER_PDF_PILOT=1
 LoadCredential=pdf-pilot.json:/run/mail-pdf-pilot/offer.json
-ReadWritePaths=/run/mail-pdf-pilot/owner
+ReadWritePaths=/run/mail-pdf-pilot/owner /var/lib/mail-manager-pdf-receipts
 Restart=no
 CONF
 cat > "$REL/rollback.sh" <<'ROLLBACK'
