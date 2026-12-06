@@ -10,9 +10,11 @@ import {registerLedgerReads,type LedgerReads} from './ledger-read-tools.ts';
 import {registerCrmPrepare,type CrmPrepare} from './crm-prepare-tool.ts';
 
 import type {PdfDigest} from './pdf-digest-protocol.ts';
+import {registerPdfIntakeLab,type PdfReferenceIntakeLab} from './pdf-reference-intake-lab.ts';
 import {registerPdfReference,registerPdfDigest} from './pdf-reference-tool.ts';
 
-export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:LedgerReads,prepare?:CrmPrepare,pdfReference=false,pdfDigest?:PdfDigest){
+export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:LedgerReads,prepare?:CrmPrepare,pdfReference=false,pdfDigest?:PdfDigest,pdfIntake?:Pick<PdfReferenceIntakeLab,'acceptSynthetic'>){
+  if(pdfIntake&&(pdfDigest||!pdfReference))throw Error('Isolated PDF intake required');
   if(pdfDigest&&!pdfReference)throw Error('PDF reference diagnostic required');
   if(prepare&&!policy.metadata().scopes_supported.includes('mail:prepare'))throw Error('Preparation scope disabled');
   const makeHandler=(write:boolean)=>createMcpHandler(()=>{
@@ -21,6 +23,7 @@ export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:
       async()=>({content:[{type:'text' as const,text:JSON.stringify({service:'mail-manager',mode:'connection-check',mailboxAccess:!!reads,sendingEnabled:false})}]}));
     if(pdfReference)registerPdfReference(mcp);
     if(pdfDigest)registerPdfDigest(mcp,pdfDigest);
+    if(pdfIntake)registerPdfIntakeLab(mcp,pdfIntake);
     if(reads)registerMailboxReads(mcp,reads);
     if(ledger)registerLedgerReads(mcp,ledger);
     if(prepare)registerCrmPrepare(mcp,write?{prepare}:{challenge:'Bearer resource_metadata="'+policy.metadataUrl+'", error="insufficient_scope", error_description="Authorize CRM draft preparation", scope="mail:read mail:prepare"'});
