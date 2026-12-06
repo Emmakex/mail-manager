@@ -40,6 +40,8 @@ jobs:
           bash -n ops/ovh-mail-owner-browser-upgrade.sh
           bash -n ops/ovh-mail-owner-edge-preflight.sh
           bash -n ops/ovh-mail-owner-edge-restricted.sh
+          bash -n ops/ovh-mail-owner-edge-diagnostic.sh
+          PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_diagnostic.py'
           PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_restricted.py'
           PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_candidate.py'
           python3 -m py_compile ops/owner-live-readonly-guard.py
