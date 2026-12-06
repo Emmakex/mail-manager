@@ -145,3 +145,21 @@ Correction candidate: the test-only worker reads and writes inherited file descr
 CI 47662842313 (e3565bc, job 146124060275): the effective OS isolation probe passed, but the new empty-input startup control failed before processing any authorization. Node v24.22.3 reported MODULE_NOT_FOUND for the staged absolute entry point test/fixtures/pdf-epoch-worker.ts. This establishes the immediate error, not its underlying cause. Do not infer a DNS or SQLite failure.
 
 Candidate correction: explicitly stage all parent directories, normalize root-owned directory/file permissions without adding write access, compare staged files byte-for-byte and check readability as the service user before launching systemd. Inside the sandbox, verify the entry file via both Python and Node filesystem APIs, then use an explicit ESM file-URL import for the synthetic child entry point (same module-loading approach as the successful bootstrap). Retain bounded stdin/stdout, generic denials and all systemd restrictions. The additional checks discriminate staging/access errors from entry-point resolution. CI pending. No production service, permission, scope or real PDF transfer change.
+
+
+## 11G.4-C3c — Certification
+
+Commit 218418343b1c33d683e560114ef071264284aac9; CI 47663153533, checks job 146125048777: 134 Node tests passed with zero failures/skips; four Python broker tests passed outside and inside the sandbox; six Node subprocess tests passed inside the sandbox. All six PDF_EPOCH staging, privilege, startup, worker and sandbox markers passed. Production dependency audit reported zero vulnerabilities. Conditional issuer-lab job skipped. Explicit staging permissions and ESM import resolved the observed startup failure; individual root cause not isolated. Certificate limited to hosted Linux CI, synthetic responses and exact tested commit.
+
+## 11G.4-D — Live pilot readiness gate (not approved)
+
+Repository review: src/oauth-resource.ts verifies issuer, subject, client, audience, scope and expiration but returns only ok/canPrepare; src/oauth-status-lab.ts does not pass a trusted per-request identity/session binding to the digest tool. src/owner-review-session.ts implements independent browser login and one-time CSRF for existing draft decisions; no PDF-specific decision exists. ops/pdf-digest-worker.ts still accepts a root-controlled host/expiry permit and URL/MIME only. Do not activate that legacy path as a substitute for exact-reference approval.
+
+Minimum remaining integration:
+- Existing independent owner review boundary for a PDF-specific action, bound to server-derived authenticated subject/session or fresh server-created review identifier, exact reference HMAC, exact destination, independently obtained SHA-256, expiry and unique nonce. Never trust a reviewed=true flag or supplied identity from MCP.
+- Trusted issuer creates one-time authorization; worker consumes durably before any network operation. Credential and epoch anchor outside caller control and separate from ledger restore domain. Recovery requires quiescence and explicit epoch rotation.
+- Preserve exact host, all-public DNS answers, pinned destination and TLS identity, redirect denial, bounds and digest mismatch rejection. Validate real OVH service identity, credential/mount isolation and kernel egress before activation; no wildcard hosts.
+- Only a verified synthetic PDF explicitly selected by owner; independent SHA-256 and size; actual host file reference via supported file parameter, never invent URL or ID. Host observation is not provider provenance. Redacted digest-only result, no storage, draft, mail approval or send; automatic rollback and no retries.
+- Explicit owner authorization for actual live transfer mandatory after exact pilot review. This document creates no permit and authorizes no live action.
+
+No binary transfer, deployment, merge or scope change. Current MCP connection-check returned mailboxAccess=true, sendingEnabled=false on 2026-12-06. Do not infer PDF tool availability from status.
