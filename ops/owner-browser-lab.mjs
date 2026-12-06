@@ -21,15 +21,15 @@ if(process.env.GITHUB_ACTIONS!=='true'||!chromePath||process.getuid?.()===0)thro
 const host=new URL(OWNER_ORIGIN).host,secret='a'.repeat(64);
 const dir=mkdtempSync(join(tmpdir(),'mail-owner-browser-'));
 const ledger=new Outbox(':memory:'),store=new DatabaseSync(':memory:');
-let backend,edge,chrome;
+let backend,edge,chrome,ws;
 const pending=new Map();
-let nextId=0,tail='';
+let nextId=0;
 function cdp(method,params={},sessionId){
   const id=++nextId;
   return new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>{pending.delete(id);reject(Error('CDP timeout: '+method));},6000);
     pending.set(id,{resolve,reject,timer});
-    chrome.stdio[3].write(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})})+'\0');
+    ws.send(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})}));
   });
 }
 async function listening(server){
@@ -70,19 +70,37 @@ try{
     req.pipe(upstream);
   });
   const tlsPort=await listening(edge);
-  chrome=spawn(chromePath,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-component-update','--disable-sync','--no-first-run','--no-default-browser-check','--no-proxy-server','--disable-quic','--remote-debugging-pipe','--user-data-dir='+join(dir,'profile'),'--host-resolver-rules=MAP '+host+':443 127.0.0.1:'+tlsPort+', MAP * ~NOTFOUND','--ignore-certificate-errors-spki-list='+pin,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
+  chrome=spawn(chromePath,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-component-update','--disable-sync','--no-first-run','--no-default-browser-check','--no-proxy-server','--disable-quic','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+join(dir,'profile'),'--host-resolver-rules=MAP '+host+':443 127.0.0.1:'+tlsPort+', MAP * ~NOTFOUND','--ignore-certificate-errors-spki-list='+pin,'about:blank'],{stdio:['ignore','ignore','ignore']});
   chrome.once('exit',()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('Browser exited'));}pending.clear();});
-  chrome.stdio[4].setEncoding('utf8');
-  chrome.stdio[4].on('data',chunk=>{
-    tail+=chunk;
-    for(;;){
-      const i=tail.indexOf('\0');if(i<0)break;
-      const msg=JSON.parse(tail.slice(0,i));tail=tail.slice(i+1);
-      const p=pending.get(msg.id);if(!p)continue;
-      clearTimeout(p.timer);pending.delete(msg.id);
-      if(msg.error)p.reject(Error('Browser command failed'));else p.resolve(msg.result);
-    }
+  // Chromium chooses an ephemeral loopback port. The private profile's
+  // DevToolsActivePort file binds the WebSocket to this browser instance.
+  // This avoids relying on descriptor inheritance through Chrome wrappers.
+  let endpoint;
+  for(let i=0;i<150;i++){
+    if(chrome.exitCode!==null||chrome.signalCode!==null)throw Error('Browser exited before readiness');
+    try{
+      const lines=readFileSync(join(dir,'profile','DevToolsActivePort'),'utf8').trim().split('\n');
+      if(lines.length===2&&/^\d{1,5}$/.test(lines[0])&&Number(lines[0])>0&&Number(lines[0])<=65535&&/^\/devtools\/browser\/[a-f0-9-]{36}$/.test(lines[1])){
+        endpoint='ws://127.0.0.1:'+lines[0]+lines[1];break;
+      }
+    }catch(e){if(e.code!=='ENOENT')throw e;}
+    await delay(100);
+  }
+  if(!endpoint)throw Error('Browser readiness timeout');
+  ws=new WebSocket(endpoint);
+  await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('Browser WebSocket readiness timeout')),6000);
+    ws.addEventListener('open',()=>{clearTimeout(timer);resolve();},{once:true});
+    ws.addEventListener('error',()=>{clearTimeout(timer);reject(Error('Browser WebSocket failed'));},{once:true});
   });
+  ws.addEventListener('message',event=>{
+    const msg=JSON.parse(event.data),p=pending.get(msg.id);
+    if(!p)return;
+    clearTimeout(p.timer);pending.delete(msg.id);
+    if(msg.error)p.reject(Error('Browser command failed'));else p.resolve(msg.result);
+  });
+  ws.addEventListener('close',()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('Browser WebSocket closed'));}pending.clear();});
+  console.log('REAL_CHROMIUM_LOOPBACK_CDP_READY');
   const {targetId}=await cdp('Target.createTarget',{url:'about:blank'});
   const {sessionId}=await cdp('Target.attachToTarget',{targetId,flatten:true});
   await cdp('Page.enable',{},sessionId);
@@ -133,6 +151,7 @@ try{
   console.log('REAL_HTTPS_BROWSER_ORIGIN_COOKIES_APPROVAL_LOGOUT_OK');
   console.log('SYNTHETIC_MANIFEST_ONLY_NO_EMAIL_SENT');
 }finally{
+  ws?.close();
   if(chrome&&chrome.exitCode===null&&chrome.signalCode===null){const done=once(chrome,'exit');chrome.kill('SIGKILL');await done;}
   await close(edge);await close(backend);
   store.close();ledger.close();rmSync(dir,{recursive:true,force:true});
