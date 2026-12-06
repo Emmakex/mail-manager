@@ -93,3 +93,14 @@ Commit 7c8da0943e172389eb2ed506d36476ff679c8f72, CI 47657005220, checks job 1461
 The synthetic wrapper derives a ledger key from an externally supplied lab master and an independently stored random epoch. Each synchronous operation obtains an anchor SQLite write transaction, derives the current key, opens the existing ledger, and closes it before releasing the anchor lock. Explicit rotation invalidates all older ledgers/nonces; a fresh ledger requires explicit initialization in an absent path. No migration of old pending authorizations. Five tests cover restored old snapshots after rotation, fresh ledger recovery, missing/wrong anchor, directory separation and stale wrapper instances.
 
 Recovery requirement: stop/quiesce all consumers; rotate the independently controlled anchor before allowing any restored ledger to be used; retire the restored authorization database and create a fresh one; require fresh review. The anchor must be outside the ledger backup/restore domain and protected by a trusted operator. This is a laboratory fence, not automatic rollback detection: restoring both stores or restoring the ledger without rotation can defeat the guarantee. Directory separation alone does not establish independent backup policy. No real key, issuer, gateway, transport or OVH configuration is installed. No claim of provider attestation. CI pending.
+
+
+## 11G.4-C2 — Certification
+
+Commit 1af08d863c1b9a4767c6eff966544f271f9a37f3; CI 47657618006, checks job 146107573870: 128 Node tests passed, zero failed/skipped. All five epoch tests passed; npm audit reported zero vulnerabilities. Conditional issuer-lab job skipped.
+
+## 11G.4-C3a — Synthetic subprocess integration candidate
+
+Test-only child process consumes an epoch-fenced authorization and verifies a fixed synthetic in-memory response using the existing collector and expected digest. Six tests cover redacted receipt/replay, four independent processes, rotated snapshot, reference mismatch, digest mismatch, malformed input/wrong key. No network or real PDF download. The child is process-separated, not OS-sandboxed; the test harness supplies simulated identity and master over stdin. No production worker/broker changes or gateway registration. CI pending.
+
+Remaining: trusted issuer/authenticated session boundary; OS-level sandbox and broker integration; bounded transport/DNS/TLS fault tests; recovery procedures and actual owner authorization. No automatic detection of database rollback; independently managed rotation and consumer quiescence remain mandatory. No live transfer approved.

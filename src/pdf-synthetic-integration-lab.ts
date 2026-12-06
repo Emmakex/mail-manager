@@ -10,7 +10,7 @@ type Review=Parameters<DurablePdfReviewLab['consumeSynthetic']>[3];
 type Reply=Parameters<typeof collectPdfReply>[0];
 const deny=()=>Error('PDF synthetic integration rejected.');
 export async function inspectSyntheticPdfReply(
-  ledger:DurablePdfReviewLab,nonce:string,reference:unknown,binding:Binding,review:Review,
+  ledger:Pick<DurablePdfReviewLab,'consumeSynthetic'>,nonce:string,reference:unknown,binding:Binding,review:Review,
   reply:Reply,clock:()=>number=Date.now
 ){
   let bytes:Buffer|undefined;
