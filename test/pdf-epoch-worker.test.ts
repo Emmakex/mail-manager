@@ -27,7 +27,7 @@ function setup(){
 }
 function run(payload:unknown):Promise<{code:number|null;out:string}>{
   return new Promise((resolve,reject)=>{
-    const child=spawn(process.execPath,[worker],{stdio:['pipe','pipe','ignore'],env:{PATH:process.env.PATH??'/usr/bin:/bin',LANG:'C.UTF-8'}});
+    const child=spawn(process.execPath,['--input-type=module','-e',"import {pathToFileURL} from 'node:url';await import(pathToFileURL(process.argv[1]).href);",worker],{stdio:['pipe','pipe','ignore'],env:{PATH:process.env.PATH??'/usr/bin:/bin',LANG:'C.UTF-8'}});
     let out='',overflow=false;
     const timer=setTimeout(()=>child.kill('SIGKILL'),15000);
     child.stdout.on('data',b=>{out+=String(b);if(out.length>4096){overflow=true;child.kill('SIGKILL');}});

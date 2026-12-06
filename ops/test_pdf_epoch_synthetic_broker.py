@@ -37,10 +37,11 @@ class EpochBrokerTest(unittest.TestCase):
         self.payload=json.loads(subprocess.run(["node","--input-type=module","-e",BOOT,self.tmp.name,EXPECTED],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,timeout=15).stdout)
     def worker(self,raw):
         self.calls+=1
-        p=subprocess.run(["node",str(ROOT/"test/fixtures/pdf-epoch-worker.ts")],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,check=False,cwd=ROOT)
+        p=subprocess.run(["node","--input-type=module","-e","import {pathToFileURL} from 'node:url';await import(pathToFileURL(process.argv[1]).href);",str(ROOT/"test/fixtures/pdf-epoch-worker.ts")],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,check=False,cwd=ROOT)
         if p.returncode:
             # Synthetic tests only: fixed classifications, never print raw stderr/input.
             if b"ERR_MODULE_NOT_FOUND" in p.stderr:kind="MODULE_NOT_FOUND"
+            elif b"MODULE_NOT_FOUND" in p.stderr:kind="MODULE_NOT_FOUND"
             elif b"ERR_UNSUPPORTED" in p.stderr:kind="UNSUPPORTED_RUNTIME"
             elif b"uv_" in p.stderr or b"c-ares" in p.stderr:kind="RUNTIME_INIT"
             elif p.stdout==b'{"error":"PDF synthetic worker rejected."}':kind="EXPECTED_GENERIC_DENIAL"

@@ -25,8 +25,14 @@ with a,b:
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)/"fixture";p.write_bytes(b"synthetic");assert p.read_bytes()==b"synthetic"
 print("PDF_EPOCH_CI_PRIVILEGE_MOUNTS_IP_DENIAL_OK",flush=True)
+# Verify the exact staged entry file and Node's own file access in the sandbox.
+entry=root/"test/fixtures/pdf-epoch-worker.ts"
+if not entry.is_file() or entry.stat().st_uid!=0 or entry.stat().st_mode&0o022 or not entry.read_bytes():
+    raise SystemExit("STAGED_WORKER_FILE_UNREADABLE")
+subprocess.run(["node","--input-type=module","-e","import {readFileSync,statSync} from 'node:fs'; if (!statSync(process.argv[1]).isFile() || !readFileSync(process.argv[1]).length) process.exit(1);",str(entry)],cwd=root,check=True,timeout=10)
+print("PDF_EPOCH_WORKER_FILE_READABLE_IN_SANDBOX",flush=True)
 # Public, empty-input startup control: no reference, key, nonce or document is passed.
-empty=subprocess.run(["node",str(root/"test/fixtures/pdf-epoch-worker.ts")],input=b"",stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=root,timeout=10)
+empty=subprocess.run(["node","--input-type=module","-e","import {pathToFileURL} from 'node:url';await import(pathToFileURL(process.argv[1]).href);",str(entry)],input=b"",stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=root,timeout=10)
 if empty.returncode!=1 or empty.stdout!=b'{"error":"PDF synthetic worker rejected."}':
     print("PDF_EPOCH_EMPTY_STARTUP_FAILED",flush=True)
     # Empty-input diagnostic only; bounded runtime stderr, no secret-bearing request.
