@@ -45,7 +45,7 @@ test('real loopback SDK transport exposes status only and rechecks every request
     const init=await request('initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'fixture',version:'1'}});
     assert.equal(init.status,200);await init.text();
     const listed=await request('tools/list',{},2);assert.equal(listed.status,200);
-    const list=await listed.text();assert.match(list,/mail_get_status/);assert.match(list,/securitySchemes/);assert.match(list,/mail:read/);assert.doesNotMatch(list,/mail_send_approved|mail_prepare_draft|mail_list_messages/);
+    const list=await listed.text();assert.match(list,/mail_get_status/);assert.match(list,/securitySchemes/);assert.match(list,/mail:read/);assert.doesNotMatch(list,/mail_send_approved|mail_prepare_draft|mail_list_messages|mail_check_pdf_reference|mail_check_pdf_bytes/);
     const status=await request('tools/call',{name:'mail_get_status',arguments:{}},3);
     assert.equal(status.status,200);assert.match(await status.text(),/connection-check/);
     const blocked=await request('tools/call',{name:'mail_send_approved',arguments:{}},4);
@@ -64,11 +64,38 @@ test('opt-in PDF reference diagnostic advertises host file parameter but never d
   const call=(method:string,params:unknown)=>fetch(url,{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
   try{
     const list=await (await call('tools/list',{})).text();
-    assert.match(list,/mail_check_pdf_reference/);assert.match(list,/openai\/fileParams/);
+    assert.match(list,/mail_check_pdf_reference/);assert.match(list,/openai\/fileParams/);assert.doesNotMatch(list,/mail_check_pdf_bytes/);
     const args={pdf:{download_url:'https://files.example.invalid/test?sig=DO_NOT_ECHO',file_id:'fixture-secret-id',mime_type:'application/pdf'}};
     const result=await (await call('tools/call',{name:'mail_check_pdf_reference',arguments:args})).text();
     assert.match(result,/referenceReceived/);assert.match(result,/bytesRetrieved/);assert.doesNotMatch(result,/DO_NOT_ECHO|fixture-secret-id/);
     const rejected=await (await call('tools/call',{name:'mail_check_pdf_reference',arguments:{pdf:{...args.pdf,download_url:'http://127.0.0.1/'}}})).text();
     assert.match(rejected,/isError/);
+  }finally{server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
+});
+
+test('digest tool is opt-in and forwards only permitted reference fields; revoked or invalid requests never reach worker',async()=>{
+  let enabled=true,calls=0;
+  const policy=createResourcePolicy(config,async()=>({...valid,active:enabled}),()=>now);
+  const digest=async(input:import('../src/pdf-digest-protocol.ts').PdfDigestRequest)=>{
+    calls++;
+    assert.deepEqual(input,{download_url:'https://files.example.invalid/file?sig=secret',mime_type:'application/pdf'});
+    return {size:42,sha256:'a'.repeat(64),mime:'application/pdf' as const,bytesRetrieved:true as const,attachmentStored:false as const,approvalCreated:false as const,sent:false as const};
+  };
+  assert.throws(()=>makeStatusLab(policy,undefined,undefined,undefined,false,digest));
+  const server=makeStatusLab(policy,undefined,undefined,undefined,true,digest).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/mcp/mail-manager';
+  const headers={authorization:'Bearer fixture','content-type':'application/json',accept:'application/json, text/event-stream'};
+  const call=(method:string,params:unknown)=>fetch(url,{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+  const args={pdf:{download_url:'https://files.example.invalid/file?sig=secret',mime_type:'application/pdf',file_id:'PRIVATE_ID',file_name:'PRIVATE_FILENAME.pdf'}};
+  const invoke=(arguments_:unknown)=>call('tools/call',{name:'mail_check_pdf_bytes',arguments:arguments_});
+  try{
+    const list=await (await call('tools/list',{})).text();assert.match(list,/mail_check_pdf_bytes/);assert.doesNotMatch(list,/mail_send_approved/);
+    const good=await (await invoke(args)).text();assert.match(good,/sha256/);assert.match(good,/bytesRetrieved/);assert.doesNotMatch(good,/PRIVATE_ID|PRIVATE_FILENAME|sig=secret/);assert.equal(calls,1);
+    for(const pdf of [{...args.pdf,mime_type:'image/png'},{...args.pdf,download_url:'http://127.0.0.1/'},{...args.pdf,path:'/tmp/x'}]){
+      assert.match(await (await invoke({pdf})).text(),/isError|error/i);
+    }
+    assert.equal(calls,1);
+    enabled=false;assert.equal((await invoke(args)).status,401);assert.equal(calls,1);
   }finally{server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
 });

@@ -71,6 +71,8 @@ jobs:
         run: PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_mail_admin_identity.py'
       - name: Owner approval socket peer and framing tests
         run: python3 -m unittest discover -s ops -p 'test_owner_approval_broker.py'
+      - name: PDF digest broker peer and framing tests
+        run: python3 -m unittest discover -s ops -p 'test_pdf_digest_broker.py'
       - name: CRM bridge offline unit tests
         run: python3 -m unittest discover -s bridge -p 'test_*.py'
       - name: Production dependency audit

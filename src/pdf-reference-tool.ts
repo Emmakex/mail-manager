@@ -3,6 +3,7 @@
 import * as z from 'zod/v4';
 import type {McpServer} from '@modelcontextprotocol/server';
 import {parsePdfReferenceUrl} from './chatgpt-pdf-download.ts';
+import {pdfDigestRequest,pdfDigestResult,type PdfDigest} from './pdf-digest-protocol.ts';
 export const pdfReferenceSchema=z.strictObject({
   download_url:z.string().min(1).max(8192),
   file_id:z.string().min(1).max(512),
@@ -21,5 +22,21 @@ export function registerPdfReference(mcp:McpServer){
       if(pdf.mime_type!==undefined&&pdf.mime_type!=='application/pdf')throw Error('format');
       return {content:[{type:'text' as const,text:JSON.stringify({referenceReceived:true,declaredPdfMime:pdf.mime_type??null,bytesRetrieved:false,provenanceVerified:false,attachmentStored:false,approvalCreated:false,sent:false})}]};
     }catch{return {isError:true,content:[{type:'text' as const,text:'PDF reference rejected or unavailable.'}]};}
+  });
+}
+
+export function registerPdfDigest(mcp:McpServer,digest:PdfDigest){
+  mcp.registerTool('mail_check_pdf_bytes',{
+    description:'Explicit digest-only diagnostic of the exact host-supplied PDF selected by the owner. Never invent file references. Requires an active private destination permit. Returns size and SHA-256 only; no storage, draft reservation, approval or sending. Do not retry automatically.',
+    inputSchema:z.strictObject({pdf:pdfReferenceSchema}),
+    annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:false,openWorldHint:true},
+    _meta:{'openai/fileParams':['pdf'],securitySchemes:[{type:'oauth2',scopes:['mail:read']}]}
+  },async({pdf})=>{
+    try{
+      parsePdfReferenceUrl(pdf.download_url);
+      const input=pdfDigestRequest.parse({download_url:pdf.download_url,...(pdf.mime_type===undefined?{}:{mime_type:pdf.mime_type})});
+      const result=pdfDigestResult.parse(await digest(input));
+      return {content:[{type:'text' as const,text:JSON.stringify(result)}]};
+    }catch{return {isError:true,content:[{type:'text' as const,text:'PDF byte diagnostic unavailable. Do not retry automatically.'}]};}
   });
 }
