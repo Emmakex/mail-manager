@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {Outbox} from '../src/outbox.ts';
 import {OwnerReviewPlans} from '../src/owner-review-plans.ts';
 import {parsePublishRequest,readPublicationCandidate,writeExclusiveTextManifest} from '../src/owner-approval-publisher.ts';
+import {reconcileOwnerApproval} from '../src/owner-approval-reconciliation.ts';
 import {approvedPresentation} from '../src/reviewed-send.ts';
 const now=1000000,session='a'.repeat(64);
 function fixture(fn:(f:{box:Outbox;db:DatabaseSync;plans:OwnerReviewPlans;request:{planId:string;draftId:string;digest:string};dir:string})=>void){
@@ -67,4 +68,34 @@ test('existing attachment, symlink or manifest cannot be overwritten',()=>fixtur
   rmSync(pdf);symlinkSync(join(dir,'missing'),target);
   assert.throws(()=>writeExclusiveTextManifest(dir,stat.uid,stat.gid,manifest));assert.equal(lstatSync(target).isSymbolicLink(),true);
   assert.throws(()=>writeExclusiveTextManifest(dir,stat.uid,stat.gid,{...manifest,attachment:{filename:'x.pdf',size:5,sha256:'c'.repeat(64)}}));
+}));
+
+test('reconciliation distinguishes missing, exact, expired and conflicting records without writes',()=>fixture(({box,db,plans,request,dir})=>{
+  const stat=lstatSync(dir),check=(time=now+2)=>reconcileOwnerApproval(db,box.db,request,dir,stat.uid,stat.gid,time);
+  assert.throws(()=>check());
+  plans.decide({...request,decision:'approve'},session,now+1);
+  assert.equal(check().manifest,'missing');assert.equal(check().retryAllowed,false);
+  assert.deepEqual(readdirSync(dir),[]);
+  const manifest=readPublicationCandidate(db,box.db,request,now+2);
+  writeExclusiveTextManifest(dir,stat.uid,stat.gid,manifest);
+  const path=join(dir,request.draftId+'.json'),bytes=readFileSync(path);
+  assert.equal(check().manifest,'exact');assert.equal(check().draftState,'prepared');
+  assert.equal(check(now+60002).manifest,'exact');
+  assert.equal(check(now+3600002).expired,true);
+  box.claim(request.draftId,request.digest);
+  assert.equal(check().draftState,'terminal');assert.equal(check().retryAllowed,false);
+  assert.deepEqual(readFileSync(path),bytes);
+  assert.equal(db.prepare('SELECT state FROM owner_review_plans WHERE id=?').get(request.planId)?.state,'consumed');
+  writeFileSync(path,JSON.stringify({...manifest,digest:'b'.repeat(64)}));
+  assert.equal(check().manifest,'conflict');
+  rmSync(path);symlinkSync(join(dir,'missing'),path);
+  assert.equal(check().manifest,'conflict');
+}));
+test('reconciliation does not treat suppression or orphan PDF as authorization',()=>fixture(({box,db,plans,request,dir})=>{
+  plans.decide({...request,decision:'approve'},session,now+1);
+  const stat=lstatSync(dir);
+  box.suppress('fixture@example.invalid','owner-block');
+  writeFileSync(join(dir,request.draftId+'.pdf'),'old');
+  const result=reconcileOwnerApproval(db,box.db,request,dir,stat.uid,stat.gid,now+2);
+  assert.equal(result.manifest,'conflict');assert.equal(result.draftState,'unavailable');assert.equal(result.retryAllowed,false);
 }));

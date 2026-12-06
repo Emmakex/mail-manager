@@ -25,17 +25,26 @@ export function parsePublishRequest(bytes:Buffer):PublishRequest{
   return input;
 }
 
-export function readPublicationCandidate(plans:DatabaseSync,ledger:DatabaseSync,raw:unknown,now=Date.now()):ReviewedApproval{
-  if(plans===ledger||!Number.isSafeInteger(now))throw unavailable();
+// The durable decision remains inspectable after the publication window.
+// It does not itself authorize a retry or extend expiry.
+export function readConsumedDecision(plans:DatabaseSync,raw:unknown,now=Date.now()){
+  if(!Number.isSafeInteger(now))throw unavailable();
   const request=publishRequestSchema.parse(raw);
   const row=plans.prepare("SELECT a.draft_id,a.digest,a.decided_at,a.expires_at,p.draft_id AS plan_draft,p.digest AS plan_digest,p.expires_at AS plan_expires,p.state FROM owner_review_approvals a JOIN owner_review_plans p ON p.id=a.plan_id WHERE a.plan_id=?").get(request.planId) as DecisionRow|undefined;
   if(!row||row.state!=='consumed'||row.draft_id!==request.draftId||row.plan_draft!==request.draftId||row.digest!==request.digest||row.plan_digest!==request.digest||
     !Number.isSafeInteger(row.decided_at)||!Number.isSafeInteger(row.expires_at)||!Number.isSafeInteger(row.plan_expires)||
-    row.decided_at>now||now-row.decided_at>=DECISION_WINDOW||row.decided_at>=row.plan_expires||
-    row.expires_at!==row.decided_at+APPROVAL_TTL||row.expires_at<=now)throw unavailable();
+    row.decided_at>now||row.decided_at>=row.plan_expires||
+    row.expires_at!==row.decided_at+APPROVAL_TTL)throw unavailable();
+  return {request,decidedAt:row.decided_at,expiresAt:row.expires_at};
+}
+
+export function readPublicationCandidate(plans:DatabaseSync,ledger:DatabaseSync,raw:unknown,now=Date.now()):ReviewedApproval{
+  if(plans===ledger)throw unavailable();
+  const {request,decidedAt,expiresAt}=readConsumedDecision(plans,raw,now);
+  if(now-decidedAt>=DECISION_WINDOW||expiresAt<=now)throw unavailable();
   const draft=readReviewableDraft(ledger,request.draftId);
   if(draft.digest!==request.digest)throw unavailable();
-  return reviewedSchema.parse({id:draft.id,digest:draft.digest,expiresAt:row.expires_at,format:'html-v1'});
+  return reviewedSchema.parse({id:draft.id,digest:draft.digest,expiresAt,format:'html-v1'});
 }
 
 // Internal filesystem primitive. Directory/owner come only from trusted local
