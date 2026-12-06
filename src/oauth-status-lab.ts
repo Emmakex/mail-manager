@@ -9,11 +9,13 @@ import {registerMailboxReads,type MailboxReads} from './mailbox-read-tools.ts';
 import {registerLedgerReads,type LedgerReads} from './ledger-read-tools.ts';
 import {registerCrmPrepare,type CrmPrepare} from './crm-prepare-tool.ts';
 
+import {registerPdfPilotIntake,type PilotIntake} from './pdf-pilot-intake.ts';
 import type {PdfDigest} from './pdf-digest-protocol.ts';
 import {registerPdfIntakeLab,type PdfIntakeAdapter} from './pdf-reference-intake-lab.ts';
 import {registerPdfReference,registerPdfDigest} from './pdf-reference-tool.ts';
 
-export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:LedgerReads,prepare?:CrmPrepare,pdfReference=false,pdfDigest?:PdfDigest,pdfIntake?:PdfIntakeAdapter){
+export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:LedgerReads,prepare?:CrmPrepare,pdfReference=false,pdfDigest?:PdfDigest,pdfIntake?:PdfIntakeAdapter,pdfPilot?:PilotIntake){
+  if(pdfPilot&&(pdfIntake||pdfDigest||!pdfReference))throw Error('Separate PDF pilot required');
   if(pdfIntake&&(pdfDigest||!pdfReference))throw Error('Isolated PDF intake required');
   if(pdfDigest&&!pdfReference)throw Error('PDF reference diagnostic required');
   if(prepare&&!policy.metadata().scopes_supported.includes('mail:prepare'))throw Error('Preparation scope disabled');
@@ -24,6 +26,7 @@ export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:
     if(pdfReference)registerPdfReference(mcp);
     if(pdfDigest)registerPdfDigest(mcp,pdfDigest);
     if(pdfIntake)registerPdfIntakeLab(mcp,pdfIntake);
+    if(pdfPilot)registerPdfPilotIntake(mcp,pdfPilot);
     if(reads)registerMailboxReads(mcp,reads);
     if(ledger)registerLedgerReads(mcp,ledger);
     if(prepare)registerCrmPrepare(mcp,write?{prepare}:{challenge:'Bearer resource_metadata="'+policy.metadataUrl+'", error="insufficient_scope", error_description="Authorize CRM draft preparation", scope="mail:read mail:prepare"'});

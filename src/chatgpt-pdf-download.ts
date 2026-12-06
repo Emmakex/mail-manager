@@ -112,3 +112,11 @@ export async function retrievePdfWithTransport(raw:string,permit:PdfDownloadPerm
 export async function retrieveChatGPTPdf(raw:string,permit:PdfDownloadPermit,declaredMime?:string,signal?:AbortSignal,expectedSha256?:string){
   return retrievePdfWithTransport(raw,permit,declaredMime,nodeTransport(),signal,expectedSha256);
 }
+
+// One-shot pilot uses an independently reviewed public IPv4 address, not runtime DNS.
+// TLS still verifies the exact original hostname; the unit must restrict IP egress.
+export async function retrieveChatGPTPdfPinned(raw:string,permit:PdfDownloadPermit,address:string,expectedSha256:string,signal?:AbortSignal){
+  if(!publicPdfIpv4(address)||!/^[a-f0-9]{64}$/.test(expectedSha256))throw denied();
+  const transport=nodeTransport();
+  return retrievePdfWithTransport(raw,permit,'application/pdf',{resolve4:async()=>[address],open:transport.open},signal,expectedSha256);
+}
