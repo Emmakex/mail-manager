@@ -82,6 +82,9 @@ jobs:
       - name: Synthetic epoch worker OS isolation
         timeout-minutes: 2
         run: bash ops/ci-pdf-epoch-sandbox.sh
+      - name: Separated PDF worker distinct identity isolation
+        timeout-minutes: 2
+        run: bash ops/ci-pdf-separated-isolation.sh
       - name: CRM bridge offline unit tests
         run: python3 -m unittest discover -s bridge -p 'test_*.py'
       - name: Production dependency audit

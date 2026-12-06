@@ -213,3 +213,12 @@ Commit 3397c76cbd4f05d877a589bf824e5f6068fb1960; CI 47664730911, checks job 1461
 ## 11G.4-D6 — Separated synthetic worker candidate
 
 The owner adapter consumes the exact nonce in the private issuer process and launches a fixed test-only child via inherited stdin, with a strict contract containing only reviewed URL, hostname, digest, expiry and MIME. No key, ledger path, nonce, cookie or caller-supplied executable is passed. Child uses the pinned algorithm with fixed in-memory bytes and fake DNS/HTTPS, returns a strict redacted digest-only receipt; launcher enforces bounded output, cancellation, deadline and no retry. Five tests added. CI pending. Process separation is not OS privilege separation: same UID may still access issuer files, and the child trusts its parent rather than independently attesting authorization. The new child is not a service, not wired to the existing systemd sandbox, has no actual network adapter, and cannot handle real hosts. Before a live pilot require separate runtime identity, trusted private channel, credential/ledger isolation, owner session lifecycle enforcement across that channel, and actual OVH validation. No deployment, network allowance, actual transfer, mail approval or sending.
+
+
+## 11G.4-D6 — Certification
+
+Commit 378abe94b865895e1ed4df0c2495e79265b5ca33; CI 47665057981, checks job 146131027181: 164 Node tests passed with no failures/skips, five separated worker tests and original sandbox marker passed. Production dependency audit reported zero vulnerabilities. Conditional issuer-lab job skipped.
+
+## 11G.4-D7 — Distinct runtime identity CI candidate
+
+Hosted CI only: stage root-owned allowlisted source and locked Zod; runner-owned 0700 synthetic issuer directory with positive read controls before/after. Launch temporary DynamicUser systemd unit with distinct UID, no capabilities, NoNewPrivileges, read-only mounts, no IP socket families/egress, private home/tmp and bounded runtime. Probe actual UID difference, denied read/write of known issuer file, Unix socket positive control, run exact separated child on fixed synthetic request and deny digest mismatch, extra key and live host. Cleanup unit and stage. CI pending. This tests OS isolation and the child contract, not an actual issuer-to-service private socket or production identity; root-mediated fixture input is not proof of authenticated owner dispatch. No OVH changes, actual download or mail send. No live egress exception.
