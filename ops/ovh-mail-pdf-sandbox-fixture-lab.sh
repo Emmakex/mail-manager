@@ -5,8 +5,11 @@ set -Eeuo pipefail
 umask 077
 export LC_ALL=C
 test "$(id -u)" != 0
-test "$#" = 1
+test "$#" = 2
 REF="$1"
+PACKAGE="$2"
+test -f "$PACKAGE"
+test ! -L "$PACKAGE"
 [[ "$REF" =~ ^[a-f0-9]{40}$ ]]
 BASE=c02576688ecc9fb4a7f0c7624c5a02d32eb87685
 SYSTEM=/run/systemd/system
@@ -53,6 +56,7 @@ if getent passwd mail-pdf-digest-lab >/dev/null || getent group mail-pdf-digest-
 for f in mail-pdf-digest.socket.example mail-pdf-digest@.service.example pdf-digest-broker.py;do git show "$BASE:ops/$f" > "$WORK/$f";done
 git show "$REF:ops/pdf-digest-sandbox-fixture-probe.py" > "$WORK/probe.py"
 # Prepare exact source files and one integrity-pinned dependency, outside the unit.
+# The operator supplies a separately prepared archive; this script never fetches it.
 # No install scripts, no network retrieval, no production node_modules.
 mkdir -p "$WORK/stage/ops" "$WORK/stage/src" "$WORK/stage/node_modules/zod"
 for f in package.json package-lock.json ops/pdf-digest-lab.ts src/chatgpt-pdf-download.ts src/pdf-digest-protocol.ts src/reviewed-send.ts src/outbox.ts;do
@@ -67,10 +71,9 @@ assert p["resolved"]=="https://registry.npmjs.org/zod/-/zod-"+p["version"]+".tgz
 print(p["version"])
 PY
 )"
-if ! (cd "$WORK" && npm pack --offline --ignore-scripts --no-audit --no-fund "zod@$VERSION" >/dev/null);then
-  echo PDF_LAB_OFFLINE_DEPENDENCY_UNAVAILABLE >&2
-  exit 1
-fi
+test "$(stat -c %s -- "$PACKAGE")" -le 10485760
+cp -- "$PACKAGE" "$WORK/zod-$VERSION.tgz"
+test "$(stat -c %s -- "$WORK/zod-$VERSION.tgz")" -le 10485760
 python3 - "$WORK/stage/package-lock.json" "$WORK/zod-$VERSION.tgz" <<'PY'
 import base64,hashlib,json,sys
 expected=json.load(open(sys.argv[1]))["packages"]["node_modules/zod"]["integrity"]
@@ -78,7 +81,26 @@ actual="sha512-"+base64.b64encode(hashlib.sha512(open(sys.argv[2],"rb").read()).
 assert actual==expected
 print("PDF_LAB_DEPENDENCY_INTEGRITY_OK")
 PY
-tar -xzf "$WORK/zod-$VERSION.tgz" --strip-components=1 -C "$WORK/stage/node_modules/zod"
+python3 - "$WORK/zod-$VERSION.tgz" "$WORK/stage/node_modules/zod" <<'PY'
+import sys,tarfile
+from pathlib import PurePosixPath
+with tarfile.open(sys.argv[1],"r:gz") as archive:
+    members=archive.getmembers()
+    if len(members)>20000 or sum(m.size for m in members)>100*1024*1024:
+        raise SystemExit("PDF_LAB_ARCHIVE_LIMIT")
+    for m in members:
+        path=PurePosixPath(m.name)
+        if path.is_absolute() or not path.parts or path.parts[0]!="package" or ".." in path.parts or not (m.isfile() or m.isdir()):
+            raise SystemExit("PDF_LAB_ARCHIVE_MEMBER_REJECTED")
+    for m in members:
+        parts=PurePosixPath(m.name).parts[1:]
+        if not parts:
+            if not m.isdir():raise SystemExit("PDF_LAB_ARCHIVE_MEMBER_REJECTED")
+            continue
+        m.name="/".join(parts)
+        archive.extract(m,sys.argv[2],filter="data")
+print("PDF_LAB_DEPENDENCY_EXTRACTED")
+PY
 chmod -R a+rX "$WORK/stage"
 LAB="$(sudo mktemp -d /run/mail-pdf-lab.XXXXXXXX)"
 sudo chmod 0755 "$LAB"
