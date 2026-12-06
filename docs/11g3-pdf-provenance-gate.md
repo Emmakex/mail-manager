@@ -117,3 +117,12 @@ Separate test-only adapter reuses the existing length-prefixed framing and Unix 
 ### Evidence correction
 
 The 11G.3.3-D direct-generation attempt produced a metadata tool receipt, but the file creation and size were not independently verified in that attempt. The reported hostname is an observation only; the direct generation-to-host handoff is not certified. Retest using an actual generated and verified fixture selected through the supported file-parameter transport. No prior receipt proves provider provenance or content integrity.
+
+
+## 11G.4-C3b — Certification
+
+Commit 91034313ee02f116cb3e6db1094a16dec132fdd9; CI 47658427117, checks job 146110158730: 134 Node tests and all four new Python broker integration tests passed. Dependency audit reported zero vulnerabilities. Conditional issuer-lab job skipped.
+
+## 11G.4-C3c — OS isolation CI candidate
+
+Hosted Linux runner only: stage an explicit allowlist of synthetic worker source and locked Zod dependency in a root-owned temporary /run directory; transient systemd service uses unprivileged runner UID, no capabilities, NoNewPrivileges, read-only system/source, PrivateTmp, PrivateNetwork, AF_UNIX-only address family restriction and IPAddressDeny=any. Probe checks effective privileges, read-only mounts, actual IPv4/IPv6 socket creation denial and positive Unix socket and temporary-file controls. Runs four Python broker and six Node worker tests inside that unit. No checkout metadata or production credentials staged, no permanent unit or production changes. CI pending. This tests the isolated synthetic path on the hosted runner, not OVH production identity, operator credential separation or a live egress policy. Trusted issuer, independent recovery operation and actual host-provided PDF handoff remain open. No live transfer approved.
