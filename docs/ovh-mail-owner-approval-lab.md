@@ -6,3 +6,7 @@ The installed owner web remains private and approval-disabled. The lab uses the 
 ## OVH evidence — 2026-12-06
 
 Operator output confirms exact broker source, synthetic decision, OAuth DAC denial, unauthorized peer denial, exact approval receipt, root-owned manifest with unchanged prepared synthetic ledger, replay denial, repeat manifest verification and `LAB_PRIVILEGED_APPROVAL_BOUNDARY_OK`. `NO_PRODUCTION_APPROVAL`, `NO_REAL_DRAFT_CREATED`, `NO_EMAIL_SENT`. CI 47622528154 passed. The root broker has been exercised under the synthetic systemd mount guard, not installed for production. Remaining gates: real read-only WAL/review DB compatibility, browser login/Origin/CSRF, public routing and explicit separate activation. The new live read-only probe uses a transient systemd unit, masks mail configuration, makes the reviewed directory and both DB directories read-only, verifies mount flags, reads only the known terminal receipt status and review schema, and cannot publish an approval. It is not a test of live manifest writing. Never bypass readonly checks or alter WAL permissions to pass.
+
+## Live read-only certification — 2026-12-06
+
+Operator output: LIVE_READONLY_MOUNTS_AND_CREDENTIAL_ISOLATION_OK, LIVE_WAL_READONLY_RECEIPT_OK, LIVE_REVIEW_STORE_READONLY_OK, LIVE_PRIVILEGED_READONLY_CHECK_OK, EXISTING_SERVICES_PRESERVED, APPROVAL_DISABLED, NO_PRODUCTION_APPROVAL, NO_EMAIL_SENT. CI 47623089361 passed. This establishes live WAL/review compatibility under read-only mounts, not production publication. No activation performed.

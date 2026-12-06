@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {OwnerSessions,makeOwnerVerifier,verifyOwnerPassword,parseOwnerVerifier,ownerPostAllowed,ownerCookie,clearOwnerCookie,readOwnerCookie,OWNER_ORIGIN,OWNER_COOKIE,type OwnerAction} from '../src/owner-review-session.ts';
 const secret='a'.repeat(64),wrong='b'.repeat(64),draftId='12345678-1234-4234-8234-123456789abc';
-const action={purpose:'decide',draftId,planId:'c'.repeat(64),digest:'d'.repeat(64)} as const;
+const action={purpose:'decide',decision:'approve',draftId,planId:'c'.repeat(64),digest:'d'.repeat(64)} as const;
 function fixture(){
   let now=1000000,calls=0;
   const sessions=new OwnerSessions(async p=>{calls++;return p===secret;},()=>now);
@@ -82,4 +82,19 @@ test('strict origin and content-type; hardened host-only cookies',()=>{
   assert.match(ownerCookie(secret),/Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=600$/);
   assert.doesNotMatch(ownerCookie(secret),/Domain=/i);
   assert.match(clearOwnerCookie(),/Max-Age=0$/);
+});
+
+test('review decision tokens are distinct, action-bound, and mutually invalidating',async()=>{
+  const f=fixture(),s=f.sessions,t=await s.login(secret);assert.ok(t);
+  const ref={planId:action.planId,draftId,digest:action.digest};
+  const approve={...ref,purpose:'decide',decision:'approve'} as const,reject={...ref,purpose:'decide',decision:'reject'} as const;
+  const pair=s.issueReview(t,ref,f.now()+1000,true);
+  assert.ok(pair.approve);assert.notEqual(pair.approve,pair.reject);
+  assert.equal(s.consume(t,pair.reject,approve),false);
+  assert.equal(s.consume(t,pair.approve,reject),false);
+  assert.equal(s.consume(t,pair.approve,approve),true);
+  assert.equal(s.consume(t,pair.reject,reject),false);
+  const readOnly=s.issueReview(t,ref,f.now()+1000,false);
+  assert.equal(readOnly.approve,undefined);
+  assert.equal(s.consume(t,readOnly.reject,reject),true);
 });

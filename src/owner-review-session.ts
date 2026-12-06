@@ -30,13 +30,13 @@ export async function verifyOwnerPassword(verifier:OwnerVerifier,password:unknow
 }
 const bindingSchema=z.discriminatedUnion('purpose',[
   z.strictObject({purpose:z.literal('begin'),draftId:z.uuid()}),
-  z.strictObject({purpose:z.literal('decide'),planId:hex,draftId:z.uuid(),digest:hex}),
+  z.strictObject({purpose:z.literal('decide'),decision:z.enum(['approve','reject']),planId:hex,draftId:z.uuid(),digest:hex}),
   z.strictObject({purpose:z.literal('logout')})
 ]);
 export type OwnerAction=z.infer<typeof bindingSchema>;
 const canonical=(raw:unknown)=>JSON.stringify(bindingSchema.parse(raw));
 type Challenge={hash:Buffer;binding:string;deadline:number};
-type Session={hash:Buffer;deadline:number;challenge?:Challenge};
+type Session={hash:Buffer;deadline:number;challenges?:Challenge[]};
 
 export class OwnerSessions{
   #session?:Session;
@@ -73,20 +73,33 @@ export class OwnerSessions{
     return session;
   }
   authenticated(token:unknown):boolean{return this.#get(token)!==null;}
-  issue(token:unknown,action:OwnerAction,expiresAt?:number):string{
-    const s=this.#get(token),now=this.#now(),binding=canonical(action);
+  #issue(token:unknown,actions:OwnerAction[],expiresAt?:number):string[]{
+    const s=this.#get(token),now=this.#now();
     if(!s||expiresAt!==undefined&&(!Number.isSafeInteger(expiresAt)||expiresAt<=now))throw Error('Owner action unavailable');
-    const csrf=random();
-    s.challenge={hash:digest(csrf),binding,deadline:Math.min(s.deadline,now+CSRF_TTL,expiresAt??Number.MAX_SAFE_INTEGER)};
-    return csrf;
+    const deadline=Math.min(s.deadline,now+CSRF_TTL,expiresAt??Number.MAX_SAFE_INTEGER);
+    const entries=actions.map(action=>{const csrf=random();return {csrf,challenge:{hash:digest(csrf),binding:canonical(action),deadline}};});
+    s.challenges=entries.map(e=>e.challenge);
+    return entries.map(e=>e.csrf);
+  }
+  issue(token:unknown,action:OwnerAction,expiresAt?:number):string{
+    return this.#issue(token,[action],expiresAt)[0];
+  }
+  issueReview(token:unknown,ref:{planId:string;draftId:string;digest:string},expiresAt:number,approvalAvailable:boolean){
+    const actions:OwnerAction[]=[{...ref,purpose:'decide',decision:'reject'}];
+    if(approvalAvailable)actions.push({...ref,purpose:'decide',decision:'approve'});
+    const [reject,approve]=this.#issue(token,actions,expiresAt);
+    return {reject,approve:approvalAvailable?approve:undefined};
   }
   consume(token:unknown,csrf:unknown,action:OwnerAction):boolean{
-    const s=this.#get(token),c=s?.challenge;
-    if(!s||!c||c.deadline<=this.#now()||!valid(csrf)||!timingSafeEqual(c.hash,digest(csrf)))return false;
+    const s=this.#get(token);
+    if(!s||!s.challenges||!valid(csrf))return false;
+    const c=s.challenges.find(c=>c.deadline>this.#now()&&timingSafeEqual(c.hash,digest(csrf)));
+    if(!c)return false;
     let binding:string;
     try{binding=canonical(action);}catch{return false;}
     if(c.binding!==binding)return false;
-    delete s.challenge;
+    // Consuming either decision invalidates both tokens from the same page.
+    delete s.challenges;
     return true;
   }
   logout(token:unknown,csrf:unknown):boolean{

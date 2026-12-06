@@ -46,7 +46,7 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192},(req,res)=>{
     res.setHeader('Cache-Control','no-store, max-age=0');res.setHeader('Pragma','no-cache');
     res.setHeader('Content-Security-Policy',ownerCsp);res.setHeader('X-Content-Type-Options','nosniff');
-    res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');
     res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
     const deny=(status:number)=>html(res,status,resultPage('Revisión no disponible','No se ha autorizado ni enviado ningún correo.'));
     void(async()=>{
@@ -68,7 +68,8 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
           const planId=hex.parse(exact(url.searchParams,['planId']).planId);
           if(!token||!sessions.authenticated(token))return deny(401);
           const p=await plans.preview(planId,token,now());
-          return html(res,200,reviewPage(p,sessions.issue(token,{purpose:'decide',planId,draftId:p.draftId,digest:p.digest},p.expiresAt),publish!==undefined));
+          const csrf=sessions.issueReview(token,{planId,draftId:p.draftId,digest:p.digest},p.expiresAt,publish!==undefined);
+          return html(res,200,reviewPage(p,csrf.reject,csrf.approve));
         }
         if(url.pathname==='/owner/logout'&&!url.search&&sessions.authenticated(token))return html(res,200,logoutPage(sessions.issue(token,{purpose:'logout'})));
         return deny(404);
@@ -98,7 +99,7 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
         if(!publish)return deny(404);
         const d=await form(req,['planId','draftId','digest','csrf']);
         const planId=hex.parse(d.planId),draftId=uuid.parse(d.draftId),digest=hex.parse(d.digest);
-        if(!sessions.consume(token,d.csrf,{purpose:'decide',planId,draftId,digest}))return deny(403);
+        if(!sessions.consume(token,d.csrf,{purpose:'decide',decision:'approve',planId,draftId,digest}))return deny(403);
         const decision=await plans.decide({planId,draftId,digest,decision:'approve'},token,now());
         if(decision.state!=='consumed')throw Error('Unexpected decision');
         // Plan consumed before the only publication attempt. A lost response
@@ -114,7 +115,7 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
       if(url.pathname==='/owner/reject'){
         const d=await form(req,['planId','draftId','digest','csrf']);
         const planId=hex.parse(d.planId),draftId=uuid.parse(d.draftId),digest=hex.parse(d.digest);
-        if(!sessions.consume(token,d.csrf,{purpose:'decide',planId,draftId,digest}))return deny(403);
+        if(!sessions.consume(token,d.csrf,{purpose:'decide',decision:'reject',planId,draftId,digest}))return deny(403);
         const result=await plans.decide({planId,draftId,digest,decision:'reject'},token,now());
         if(result.state!=='rejected')throw Error('Unexpected decision');
         return html(res,200,resultPage('Revisión rechazada','El plan de revisión se ha cerrado. El borrador reservado permanece intacto y no se ha enviado.',true));
