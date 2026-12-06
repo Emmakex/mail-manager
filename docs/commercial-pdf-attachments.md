@@ -1,0 +1,17 @@
+# Commercial PDF attachment path — after verified transfer
+
+## Accepted evidence, 6 December 2026
+
+The owner selected the synthetic PDF through ChatGPT, reviewed the exact destination and authorized one digest-only transfer in the independent HTTPS portal. MCP `mail_get_pdf_receipt` returned state verified, integrityVerified true, bytesRetrieved true, size 27032, mime application/pdf, SHA-256 93c4058064b7d4e5217b3ec7365db84b8fdc66db7b1d4dcf388bca3cfc621742. Review ID 7f40ab48375d84c82ee55da27be618bd1ba339595a6d3be12d268254b4c18990. The receipt explicitly reports provenanceVerified false, attachmentStored false, approvalCreated false and sent false. This proves matching bytes, not provider provenance. Post-rollback lookup was not yet observed at the time of this record. No existing diagnostic consent authorizes storage or commercial use.
+
+## Next implementation, without a new CRM or mail transport
+
+- Use the existing exact prepared draft ID and digest, not a new untrusted recipient or body. Re-read the prepared draft through the established private draft reader, including suppression and message-id checks.
+- Require a new independent owner decision explicitly permitting storage of the exact selected PDF, SHA-256, size, safe filename and draft binding. The existing diagnostic review and receipt cannot authorize storage. Keep the existing pinned host/IP, one-use and byte-limit protections.
+- New internal `commercial-pdf-stage.ts` primitive provides an exclusive atomic private package, exact hash/size, expiry (at most one hour), draft ID/digest binding, capacity 32 and no manifest creation. Root or the dedicated storage UID can read only against an independently reviewed binding; no gateway read access to bytes. Directory is to be provisioned by the operator as a dedicated non-root storage UID, mode 0700. This is not a public tool, approval mechanism or deployment. Tests cover duplicate publication, corruption, expiry, unsafe names and wrong draft binding.
+- Wire a separately authorized storage worker and a browser form with storage-specific commitment, durable state/receipt and bounded cleanup. Do not copy PDF bytes into the current digest receipt. No automatic transfer retry. Expiry prevents reuse but does not erase stored bytes; implement explicit bounded cleanup before any real storage deployment.
+- Extend the existing independent owner review/publisher to bind the attachment to the exact draft; present filename, bytes and SHA-256 to owner. The root approval boundary must independently validate current ledger, suppression, the consumed owner decision and the staged file. Use the existing `reviewedSchema` and `approvedPresentation` for the final approved immutable manifest and MIME. No sending from browser or attachment staging.
+- Do not use any existing text-only approval to authorize an attachment. Do not expose root file publication or SMTP as an unrestricted MCP action.
+- One synthetic storage test against an isolated draft, no external email. Only after owner authorizes that specific test and validates cleanup and root boundary, move to a real commercial draft. Individual send approval remains separate.
+
+This commit implements the staging primitive only, not owner decision, download routing, lifecycle, privileged publisher or SMTP integration. No production modification or actual attachment storage is performed.
