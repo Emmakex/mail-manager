@@ -54,3 +54,18 @@ Owner-provided OVH output confirmed ORIGINAL_GATEWAY_RESTORED, successful rollba
 6. Required offline negative cases: unreviewed host, suffix/lookalike, cross-reference or cross-subject permit reuse, expired or reused nonce, malformed inputs, replay/concurrent consumption, private/mixed DNS, redirect, TLS mismatch, oversized or malformed reply, digest mismatch, missing provenance evidence, and secret redaction. Tests must demonstrate no side effects on denial. Existing metadata-only handler must remain network-free.
 
 Status: functional reference and metadata pilot closed; proposed policy recorded for review. Provenance gate OPEN; no destination or binary transfer authorized. Implementation and offline certification of the new scoped policy are pending.
+
+
+## 11G.3.4-E — Offline review certification
+
+2026-12-06. Commit ac914468f85f3b3b1ae88ec52864cfb16766fb4e, CI run 47656159700, checks job 146102936644: success. Log confirms 110 Node tests passed, zero failed/skipped; all nine new offline review tests passed. Type checking, broker tests, CRM offline tests and production dependency audit passed; audit reported zero vulnerabilities. The separately conditional issuer-lab job was skipped, not certified by this run.
+
+The certified module is src/pdf-offline-review-lab.ts. It binds the entire reference, reviewed destination, simulated subject/session, expected digest and expiry using an ephemeral HMAC key; consumes a nonce on first known attempt, limits pending entries, rejects clock regression, and returns no authorization/provenance/byte retrieval flags. Single-process synchronous state only. It is not a trusted approval issuer or durable cross-process authorization system. No gateway wiring, network or live permit was added.
+
+## 11G.4-A — Binary worker readiness review (offline only)
+
+The earlier worker (ops/pdf-digest-worker.ts) uses a root-controlled host/expiry credential. The broker (ops/pdf-digest-broker.py) verifies the Unix peer and bounds framing; the older gateway digest registration (src/pdf-reference-tool.ts) forwards only URL and optional MIME. This path does not enforce the newly specified exact-reference, subject/session, expected digest and atomic single-use binding. Its existing host-only permit is insufficient for a live pilot. Do not deploy or register mail_check_pdf_bytes from that path as-is.
+
+Next development gate: design and test a private durable single-use ledger with trusted issuer boundary, exact reference HMAC commitment, expected digest and expiry, atomic consumption before any network operation, fail-closed restart/ambiguity behavior, and redacted receipt. Use synthetic offline test cases and no live credentials. Retain the prior worker's strict transport controls and separately review its integration, including pre-network authorization and post-read digest mismatch rejection. Do not persist signed URLs or document bytes. Multi-process replay, fault/rollback behavior and actual owner authorization must be verified before an isolated binary pilot. Any future live operation requires separate explicit owner authorization; no destination permit is created here.
+
+Status: 11G.3.4-E certified for the offline module only. 11G.4-A review complete; durable authorization/integration tests remain open. Provider provenance remains unverified. No binary transfer, deployment, merge or scope change authorized.
