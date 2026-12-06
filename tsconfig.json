@@ -15,6 +15,7 @@
     "test/**/*.ts",
     "ops/approve-reviewed.ts",
     "ops/publish-owner-approval.ts",
-    "ops/owner-approval-lab.ts"
+    "ops/owner-approval-lab.ts",
+    "ops/owner-live-readonly-probe.ts"
   ]
 }
