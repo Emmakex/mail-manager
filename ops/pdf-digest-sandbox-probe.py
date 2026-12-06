@@ -15,8 +15,11 @@ for path in ("/etc/mail-manager","/etc/mail-manager-oauth","/etc/mail-manager-ow
         if os.listdir(path):raise SystemExit("PRODUCTION_PATH_VISIBLE")
     except PermissionError:
         pass
-if not os.statvfs("/usr").f_flag & os.ST_RDONLY or not os.statvfs(root).f_flag & os.ST_RDONLY:
-    raise SystemExit("READONLY_SYSTEM_REQUIRED")
+# Distinguish the host system tree from the temporary release under /run.
+for path,label in (("/usr","SYSTEM"),(root,"LAB_RELEASE")):
+    if not os.statvfs(path).f_flag & os.ST_RDONLY:
+        raise SystemExit("READONLY_"+label+"_MOUNT_REQUIRED")
+    print("PDF_LAB_READONLY_"+label+"_OK",flush=True)
 credential=os.environ.get("CREDENTIALS_DIRECTORY","")
 if not credential.startswith("/run/credentials/mail-pdf-digest-lab@") or not credential.endswith(".service"):
     raise SystemExit("LAB_CREDENTIAL_DIRECTORY_REQUIRED")
@@ -29,7 +32,7 @@ with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as s:
     s.settimeout(2)
     try:s.connect(("127.0.0.1",18084))
     except OSError as e:
-        if e.errno not in (errno.EPERM,errno.EACCES):raise SystemExit("EGRESS_DENIAL_UNCONFIRMED") from None
+        if e.errno not in (errno.EPERM,errno.EACCES):raise SystemExit("EGRESS_DENIAL_UNCONFIRMED_ERRNO_"+str(e.errno)) from None
     else:raise SystemExit("EGRESS_POLICY_NOT_ENFORCED")
 print("PDF_LAB_MOUNTS_CREDENTIAL_AND_IP_DENIAL_OK",flush=True)
 def disabled(raw):

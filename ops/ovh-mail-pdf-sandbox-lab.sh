@@ -67,6 +67,9 @@ def replace(old,new):
     s=s.replace(old,new)
 replace("User=mail-pdf-digest\nGroup=mail-pdf-digest","DynamicUser=yes\nUser=mail-pdf-digest-lab")
 replace("WorkingDirectory=/opt/mail-pdf-digest/current","WorkingDirectory="+lab)
+# ProtectSystem=strict alone did not certify the temporary /run tree on OVH.
+# Explicitly mount both paths read-only; do not change credential or IP policy.
+replace("ProtectSystem=strict","ProtectSystem=strict\nReadOnlyPaths=/usr "+lab)
 replace("LoadCredential=permit.json:/etc/mail-pdf-digest/permit.json","LoadCredential=permit.json:"+lab+"/permit.json")
 replace("ExecStart=/usr/bin/python3 -I -B /opt/mail-pdf-digest/current/ops/pdf-digest-broker.py","ExecStart=/usr/bin/python3 -I -B "+lab+"/probe.py")
 assert "IPAddressDeny=any\n" in s and "Environment=MAIL_PDF_DIGEST_ENABLED=0\n" in s
@@ -88,7 +91,7 @@ with socket.socket(socket.AF_UNIX) as s:
 print("PDF_LAB_OWNER_DAC_DENIED")
 PY
 SINCE="$(date --iso-8601=seconds)"
-sudo -u mail-manager-oauth python3 - "$SOCK" <<'PY'
+if sudo -u mail-manager-oauth python3 - "$SOCK" <<'PY'
 import socket,struct,json,sys
 raw=b'{"download_url":"https://files.example.invalid/fixture"}'
 with socket.socket(socket.AF_UNIX) as s:
@@ -105,9 +108,19 @@ with socket.socket(socket.AF_UNIX) as s:
     assert json.loads(data[4:])=={"ok":False,"error":"PDF digest unavailable"}
 print("PDF_LAB_DISABLED_REQUEST_DENIED")
 PY
+then :
+else
+  # Only synthetic probe logs; report exact stage before cleanup.
+  sudo journalctl -u 'mail-pdf-digest-lab@*.service' --since "$SINCE" --no-pager -o cat -n 40 >&2 || true
+  exit 1
+fi
 sudo journalctl -u 'mail-pdf-digest-lab@*.service' --since "$SINCE" --no-pager -o cat > "$WORK/journal"
+grep -Fxq PDF_LAB_READONLY_SYSTEM_OK "$WORK/journal"
+grep -Fxq PDF_LAB_READONLY_LAB_RELEASE_OK "$WORK/journal"
 grep -Fxq PDF_LAB_MOUNTS_CREDENTIAL_AND_IP_DENIAL_OK "$WORK/journal"
 grep -Fxq PDF_LAB_DISABLED_GATE_OK "$WORK/journal"
+echo PDF_LAB_READONLY_SYSTEM_OK
+echo PDF_LAB_READONLY_LAB_RELEASE_OK
 echo PDF_LAB_MOUNTS_CREDENTIAL_AND_IP_DENIAL_OK
 echo PDF_LAB_DISABLED_GATE_OK
 sudo systemctl stop "$SOCKET" 'mail-pdf-digest-lab@*.service'
