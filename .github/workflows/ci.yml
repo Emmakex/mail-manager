@@ -93,6 +93,9 @@ jobs:
       - name: Private PDF intake cross-UID peer boundary
         timeout-minutes: 2
         run: bash ops/ci-pdf-intake-peer.sh
+      - name: Persistent PDF receipt cross-UID read-only boundary
+        timeout-minutes: 2
+        run: bash ops/ci-pdf-receipts.sh
       - name: OVH PDF read-only preflight syntax
         run: bash -n ops/ovh-mail-pdf-channel-preflight.sh && bash -n ops/ovh-mail-pdf-channel-synthetic.sh && bash -n ops/ovh-mail-pdf-pilot.sh && python3 -m py_compile ops/pdf-separated-channel-ci.py ops/pdf-pilot-intake-peer.py ops/pdf-pilot-broker.py
       - name: CRM bridge offline unit tests
