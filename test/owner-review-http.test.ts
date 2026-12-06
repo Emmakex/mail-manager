@@ -28,7 +28,7 @@ test('actual loopback HTTP owner flow: login, exact preview, reject, no approval
     const body=fields?new URLSearchParams(fields).toString():undefined;
     return new Promise<{status:number;body:string;cookies:string[];location:string|undefined;csp:string|undefined;cache:string|undefined;referrer:string|undefined}>((resolve,reject)=>{
       const req=request({host:'127.0.0.1',port,path,method:body===undefined?'GET':'POST',headers:{Host:host,...(body===undefined?{}:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded','Content-Length':String(Buffer.byteLength(body))}),...headers}},res=>{
-        let content='';res.setEncoding('utf8');res.on('data',v=>{content+=v;});res.on('end',()=>resolve({status:res.statusCode!,body:content,cookies:res.headers['set-cookie']??[],location:res.headers.location,csp:res.headers['content-security-policy'] as string|undefined,cache:res.headers['cache-control'],referrer:res.headers['referrer-policy']}));
+        let content='';res.setEncoding('utf8');res.on('data',v=>{content+=v;});res.on('end',()=>resolve({status:res.statusCode!,body:content,cookies:res.headers['set-cookie']??[],location:res.headers.location,csp:res.headers['content-security-policy'] as string|undefined,cache:res.headers['cache-control'],referrer:typeof res.headers['referrer-policy']==='string'?res.headers['referrer-policy']:undefined}));
       });req.on('error',reject);req.end(body);
     });
   }
@@ -90,7 +90,7 @@ for(const loseReceipt of [false,true])test('owner approval over real Unix socket
     const body=fields?new URLSearchParams(fields).toString():undefined;
     return new Promise<{status:number;body:string;cookies:string[];location:string|undefined;csp:string|undefined;cache:string|undefined;referrer:string|undefined}>((resolve,reject)=>{
       const req=request({host:'127.0.0.1',port,path,method:body===undefined?'GET':'POST',headers:{Host:host,...(body===undefined?{}:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded','Content-Length':String(Buffer.byteLength(body))}),...headers}},res=>{
-        let content='';res.setEncoding('utf8');res.on('data',v=>{content+=v;});res.on('end',()=>resolve({status:res.statusCode!,body:content,cookies:res.headers['set-cookie']??[],location:res.headers.location,csp:res.headers['content-security-policy'] as string|undefined,cache:res.headers['cache-control'],referrer:res.headers['referrer-policy']}));
+        let content='';res.setEncoding('utf8');res.on('data',v=>{content+=v;});res.on('end',()=>resolve({status:res.statusCode!,body:content,cookies:res.headers['set-cookie']??[],location:res.headers.location,csp:res.headers['content-security-policy'] as string|undefined,cache:res.headers['cache-control'],referrer:typeof res.headers['referrer-policy']==='string'?res.headers['referrer-policy']:undefined}));
       });req.on('error',reject);req.end(body);
     });
   }
