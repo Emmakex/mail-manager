@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+# Existing SQLite WAL/SHM must be readable under read-only mount. Fail closed if not.
+[Unit]
+Description=Read-only Mail Manager commercial ledger
+BindsTo=mail-manager-ledger-wal.service
+After=mail-manager-ledger-wal.service
+[Service]
+Type=simple
+User=mail-manager
+Group=mail-manager
+WorkingDirectory=/opt/mail-manager-oauth/current
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /opt/mail-manager-oauth/current/src/ledger-read-worker.ts
+UnsetEnvironment=MAIL_MANAGER_CONFIG MAIL_MANAGER_OUTBOX MAIL_MANAGER_SEND_ENABLED MAIL_MANAGER_REVIEWED_SEND_ENABLED MAIL_MANAGER_STAGING_TOKEN MAIL_MANAGER_REMOTE_TOKEN NODE_OPTIONS HTTP_PROXY HTTPS_PROXY ALL_PROXY
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadOnlyPaths=/var/lib/mail-manager
+InaccessiblePaths=/etc/mail-manager /etc/mail-manager-oauth
+TasksMax=32
+MemoryMax=128M
+TimeoutStopSec=15s

@@ -1,0 +1,16 @@
+# Candidate only; do not activate before deployment verification.
+[Unit]
+Description=Private Mail Manager owner approval socket
+[Socket]
+ListenStream=/run/mail-owner-approval.sock
+SocketUser=root
+SocketGroup=mail-manager-owner
+SocketMode=0660
+Accept=yes
+MaxConnections=1
+Backlog=4
+RemoveOnStop=yes
+TriggerLimitIntervalSec=60s
+TriggerLimitBurst=20
+[Install]
+WantedBy=sockets.target

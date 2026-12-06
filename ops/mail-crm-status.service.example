@@ -15,6 +15,7 @@ LoadCredential=google.json:/etc/mail-crm/google.json
 ExecStart=/usr/bin/python3 /opt/mail-crm/bridge/crm_status.py
 NoNewPrivileges=true
 ProtectSystem=strict
+ReadWritePaths=/run/mail-crm-execution
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
