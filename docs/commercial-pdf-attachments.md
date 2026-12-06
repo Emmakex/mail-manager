@@ -15,3 +15,11 @@ The owner selected the synthetic PDF through ChatGPT, reviewed the exact destina
 - One synthetic storage test against an isolated draft, no external email. Only after owner authorizes that specific test and validates cleanup and root boundary, move to a real commercial draft. Individual send approval remains separate.
 
 This commit implements the staging primitive only, not owner decision, download routing, lifecycle, privileged publisher or SMTP integration. No production modification or actual attachment storage is performed.
+
+## Storage decision and retention core
+
+The current branch now adds `CommercialPdfConsent`: a separate purpose-specific browser CSRF commitment, exact draft and reference-commitment binding, durable owner-session-bound decision and one-time claim before dispatch. The existing diagnostic review and email approval cannot grant storage. The reader must be the established private prepared-draft reader (including suppression checks). A caller must compute the reference commitment over the exact private reference and independently verify the approved grant at the worker boundary. No raw file reference or signed URL goes to the consent database. The internal grant is not a transferable bearer token.
+
+The bounded cleanup primitive runs only with the dedicated storage identity and a quiesced worker; a production operator must install exclusive coordination and retention execution before enabling storage. It unlinks expired files and stale private temporary files, ignores foreign names and refuses unsafe links/permissions. No claim of physical media erasure. No cleanup schedule or production storage is enabled.
+
+Next: actual storage-specific browser route, pinned worker and authenticated dispatch wiring; use the existing private approval publisher for final exact draft+attachment approval. The previous digest-only pilot remains unchanged. This commit is candidate code with offline tests, not a production deployment.

@@ -12,21 +12,21 @@ import type {Draft} from './outbox.ts';
 const hex=z.string().regex(/^[a-f0-9]{64}$/);
 export const COMMERCIAL_PDF_STAGE='/var/lib/mail-manager-pdf-attachments';
 const MAX_HEADER=4096,MAX_RECORDS=32,MAX_TTL=3600000;
-const bindingSchema=z.strictObject({
+export const commercialPdfBindingSchema=z.strictObject({
   purpose:z.literal('commercial-pdf-storage-v1'),
   reviewId:hex,draftId:z.uuid(),draftDigest:hex,
   attachment:reviewedSchema.shape.attachment.unwrap(),
   expiresAt:z.number().int().positive()
 });
-export type CommercialPdfBinding=z.infer<typeof bindingSchema>;
-const receiptSchema=z.strictObject({binding:bindingSchema,storedAt:z.number().int().nonnegative()});
+export type CommercialPdfBinding=z.infer<typeof commercialPdfBindingSchema>;
+const receiptSchema=z.strictObject({binding:commercialPdfBindingSchema,storedAt:z.number().int().nonnegative()});
 const deny=()=>Error('Commercial PDF staging unavailable; reconcile before retry.');
 function directory(dir:string,uid:number){
   const s=lstatSync(dir);
   if(!Number.isSafeInteger(uid)||uid<=0||!s.isDirectory()||s.uid!==uid||(s.mode&0o7777)!==0o700)throw deny();
 }
 function binding(raw:unknown,now:number){
-  const b=bindingSchema.parse(raw);
+  const b=commercialPdfBindingSchema.parse(raw);
   if(!Number.isSafeInteger(now)||now<0||b.expiresAt<=now||b.expiresAt-now>MAX_TTL)throw deny();
   return b;
 }
@@ -92,4 +92,50 @@ export function readStagedCommercialPdf(dir:string,uid:number,reviewedBinding:un
     validatePdf(bytes,b.attachment);
     success=true;return {attachment:b.attachment,bytes};
   }finally{closeSync(fd);if(!success)bytes?.fill(0);}
+}
+
+// Bounded expiry cleanup, run under the dedicated storage UID with the storage
+// worker quiesced (operator/runtime must enforce mutual exclusion). Never follow
+// symlinks, never traverse nested directories, never touch unrelated names.
+// Old malformed files and abandoned temporary packages can only be removed
+// after the maximum possible retention window measured from their modification.
+// This unlinks data; it is not a claim of forensic erasure on SSD/backups.
+export function cleanupCommercialPdfStage(dir:string,uid:number,now=Date.now()){
+  directory(dir,uid);
+  if(process.getuid?.()!==uid||!Number.isSafeInteger(now)||now<0)throw deny();
+  const names=readdirSync(dir);
+  if(names.length>MAX_RECORDS*2)throw deny();
+  let removed=0,retained=0,requiresReview=0;
+  for(const name of names){
+    const isStage=/^[a-f0-9]{64}\.stage$/.test(name),isTemp=/^\.[a-f0-9]{64}\.tmp$/.test(name);
+    if(!isStage&&!isTemp){requiresReview++;continue;}
+    const path=join(dir,name);
+    const entry=lstatSync(path);
+    if(!entry.isFile()||entry.uid!==uid||(entry.mode&0o777)!==0o600||entry.nlink!==1){requiresReview++;continue;}
+    const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+    try{
+      const s=fstatSync(fd);
+      if(!s.isFile()||s.uid!==uid||(s.mode&0o777)!==0o600||s.nlink!==1||s.mtimeMs>now){requiresReview++;continue;}
+      let expired=now-s.mtimeMs>=MAX_TTL;
+      if(isStage&&!expired&&s.size>=10&&s.size<=MAX_PDF+MAX_HEADER+4){
+        try{
+          const prefix=Buffer.alloc(4);exactRead(fd,prefix);
+          const length=prefix.readUInt32BE(0);
+          if(length<1||length>MAX_HEADER)throw deny();
+          const header=Buffer.alloc(length);exactRead(fd,header);
+          const r=receiptSchema.parse(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(header)));
+          if(JSON.stringify(r)!==header.toString('utf8')||r.binding.reviewId+'.stage'!==name||
+             s.size!==4+length+r.binding.attachment.size||r.storedAt>now||
+             r.binding.expiresAt<=r.storedAt||r.binding.expiresAt-r.storedAt>MAX_TTL)throw deny();
+          expired=r.binding.expiresAt<=now;
+        }catch{requiresReview++;continue;}
+      }
+      if(!expired){retained++;continue;}
+      const current=lstatSync(path);
+      if(current.dev!==s.dev||current.ino!==s.ino||current.nlink!==1||current.size!==s.size||current.mtimeMs!==s.mtimeMs||current.ctimeMs!==s.ctimeMs)throw deny();
+      unlinkSync(path);removed++;
+    }finally{closeSync(fd);}
+  }
+  if(removed)syncDirectory(dir);
+  return {removed,retained,requiresReview};
 }

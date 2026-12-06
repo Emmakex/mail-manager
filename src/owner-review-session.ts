@@ -33,6 +33,7 @@ const bindingSchema=z.discriminatedUnion('purpose',[
   z.strictObject({purpose:z.literal('decide'),decision:z.enum(['approve','reject']),planId:hex,draftId:z.uuid(),digest:hex}),
   z.strictObject({purpose:z.literal('pdf-lab-decide'),decision:z.enum(['approve','reject']),reviewId:hex,commitment:hex}),
   z.strictObject({purpose:z.literal('pdf-pilot-decide'),decision:z.enum(['approve','reject']),reviewId:hex,commitment:hex}),
+  z.strictObject({purpose:z.literal('pdf-storage-decide'),decision:z.enum(['approve','reject']),reviewId:hex,commitment:hex}),
   z.strictObject({purpose:z.literal('logout')})
 ]);
 export type OwnerAction=z.infer<typeof bindingSchema>;
@@ -109,6 +110,11 @@ export class OwnerSessions{
   }
   issuePdfPilotReview(token:unknown,ref:{reviewId:string;commitment:string},expiresAt:number){
     const actions:OwnerAction[]=[{...ref,purpose:'pdf-pilot-decide',decision:'reject'},{...ref,purpose:'pdf-pilot-decide',decision:'approve'}];
+    const [reject,approve]=this.#issue(token,actions,expiresAt);
+    return {reject,approve};
+  }
+  issuePdfStorageReview(token:unknown,ref:{reviewId:string;commitment:string},expiresAt:number){
+    const actions:OwnerAction[]=[{...ref,purpose:'pdf-storage-decide',decision:'reject'},{...ref,purpose:'pdf-storage-decide',decision:'approve'}];
     const [reject,approve]=this.#issue(token,actions,expiresAt);
     return {reject,approve};
   }

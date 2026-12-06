@@ -1,11 +1,11 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,chmodSync,readFileSync,writeFileSync,symlinkSync,readdirSync} from 'node:fs';
+import {mkdtempSync,rmSync,chmodSync,readFileSync,writeFileSync,symlinkSync,readdirSync,utimesSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {sha256} from '../src/reviewed-send.ts';
-import {stageCommercialPdf,readStagedCommercialPdf} from '../src/commercial-pdf-stage.ts';
+import {stageCommercialPdf,readStagedCommercialPdf,cleanupCommercialPdfStage} from '../src/commercial-pdf-stage.ts';
 const uid=process.getuid?.()??0;
 const now=100000;
 const pdf=Buffer.from('%PDF-1.4\nprivate synthetic fixture');
@@ -36,4 +36,17 @@ test('reject diagnostic receipts, unsafe names, corrupt bytes and symlink target
   symlinkSync(path,join(dir,other.reviewId+'.stage'));
   assert.throws(()=>stageCommercialPdf(dir,uid,other,pdf,now));
   assert.throws(()=>readStagedCommercialPdf(dir,uid,other,draft,now+1));
+}));
+
+test('cleanup unlinks only expired stage and abandoned private temporary files',{skip:uid===0},()=>fixture(dir=>{
+  const clock=Date.now(),a={...binding,expiresAt:clock+60000},b={...binding,reviewId:'e'.repeat(64),expiresAt:clock+120000};
+  stageCommercialPdf(dir,uid,a,pdf,clock);
+  stageCommercialPdf(dir,uid,b,pdf,clock);
+  const old=join(dir,'.'+'f'.repeat(64)+'.tmp');
+  writeFileSync(old,pdf,{mode:0o600});utimesSync(old,new Date(clock-7200000),new Date(clock-7200000));
+  const other=join(dir,'unrelated');writeFileSync(other,'keep',{mode:0o600});
+  symlinkSync(other,join(dir,'c'.repeat(64)+'.stage'));
+  assert.deepEqual(cleanupCommercialPdfStage(dir,uid,clock+60001),{removed:2,retained:1,requiresReview:2});
+  assert.equal(readFileSync(other,'utf8'),'keep');
+  const r=readStagedCommercialPdf(dir,uid,b,draft,clock+60001);r.bytes.fill(0);
 }));
