@@ -6,7 +6,7 @@ umask 077
 export LC_ALL=C
 test "$(id -u)" != 0
 test "$#" = 1
-case "$1" in --check-only|--install-private) MODE="$1";; *) exit 2;; esac
+case "$1" in --check-only|--preflight-only|--install-private) MODE="$1";; *) exit 2;; esac
 REF=ae8a4baddf72a96559a9b4c6c9ddf124f5abc0e9
 REPO="$(git rev-parse --show-toplevel)"
 DEST=/opt/mail-manager-owner
@@ -47,7 +47,7 @@ for f in "${SRC[@]}"; do FILES+=("src/$f"); done
 for u in "$UNIT" "$SOCKET" "$READER"; do FILES+=("ops/$u.example"); done
 git -C "$REPO" archive "$REF" -- "${FILES[@]}" | tar -xf - -C "$WORK/release"
 NODE="$(command -v node)"
-if [ "$MODE" = --install-private ]; then NODE=/usr/bin/node; fi
+if [ "$MODE" != --check-only ]; then NODE=/usr/bin/node; fi
 "$NODE" -e 'if(Number(process.versions.node.split(".")[0])!==24)process.exit(1)'
 for f in "${SRC[@]}"; do
   "$NODE" --input-type=module -e 'import {readFileSync} from "node:fs";import {stripTypeScriptTypes} from "node:module";process.stdout.write(stripTypeScriptTypes(readFileSync(process.argv[1],"utf8"),{mode:"strip"}));' "$WORK/release/src/$f" | "$NODE" --input-type=module --check
@@ -75,12 +75,31 @@ echo OWNER_UNIT_PREFLIGHT_OK
 ! getent passwd mail-manager-owner >/dev/null
 ! getent group mail-manager-owner >/dev/null
 test -z "$(sudo ss -H -ltn 'sport = :18084')"
-test "$(sudo stat -c '%F:%a:%U' /var/lib/mail-manager/outbox.sqlite)" = 'regular file:600:mail-manager'
-test "$(sudo stat -c '%F:%a:%U' /var/lib/mail-manager)" = 'directory:700:mail-manager'
-for suffix in -wal -shm; do
-  sudo test ! -L "/var/lib/mail-manager/outbox.sqlite$suffix"
-  test "$(sudo stat -c '%F:%a:%U' "/var/lib/mail-manager/outbox.sqlite$suffix")" = 'regular file:600:mail-manager'
-done
+# Use lstat mode bits rather than stat %F's human-readable type:
+# an empty WAL is reported as "regular empty file" by GNU stat.
+sudo python3 - <<'PY'
+import os,pwd,stat
+uid=pwd.getpwnam("mail-manager").pw_uid
+base="/var/lib/mail-manager"
+for label,path,kind,mode in (
+    ("DIRECTORY",base,stat.S_ISDIR,0o700),
+    ("DATABASE",base+"/outbox.sqlite",stat.S_ISREG,0o600),
+    ("WAL",base+"/outbox.sqlite-wal",stat.S_ISREG,0o600),
+    ("SHM",base+"/outbox.sqlite-shm",stat.S_ISREG,0o600),
+):
+    try:s=os.lstat(path)
+    except OSError:
+        print("LEDGER_"+label+"_MISSING_OR_UNREADABLE",flush=True)
+        raise SystemExit(1)
+    type_ok=kind(s.st_mode)
+    owner_ok=s.st_uid==uid
+    mode_ok=stat.S_IMODE(s.st_mode)==mode
+    links_ok=label=="DIRECTORY" or s.st_nlink==1
+    print(f"LEDGER_{label}: type_ok={int(type_ok)} owner_ok={int(owner_ok)} mode={stat.S_IMODE(s.st_mode):04o} links_ok={int(links_ok)} empty={int(s.st_size==0)}",flush=True)
+    if not (type_ok and owner_ok and mode_ok and links_ok):
+        raise SystemExit(1)
+print("PRIVATE_LEDGER_METADATA_OK")
+PY
 # The exact deployed public metadata must be unchanged throughout.
 URL=https://mail-mcp.kairoseth.com
 META=/.well-known/oauth-protected-resource/mcp/mail-manager
@@ -100,6 +119,11 @@ test -z "$(sudo find "$BASE/node_modules/zod" \( -type l -o ! -user root -o -per
 echo EXISTING_SERVICES_AND_PRIVATE_LEDGER_OK
 echo PORT_AND_PUBLIC_ROUTE_OK
 echo LOCKED_ROOT_OWNED_DEPENDENCY_OK
+if [ "$MODE" = --preflight-only ]; then
+  echo PRIVATE_OWNER_PREFLIGHT_COMPLETE
+  echo NO_SERVICE_CHANGE
+  exit 0
+fi
 printf 'Type INSTALL PRIVATE MAIL REVIEW to install local review only: '
 read -r CONFIRM
 test "$CONFIRM" = 'INSTALL PRIVATE MAIL REVIEW'
