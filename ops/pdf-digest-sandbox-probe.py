@@ -30,14 +30,32 @@ p=Path(credential)/"permit.json"
 s=p.stat()
 if not stat.S_ISREG(s.st_mode) or s.st_mode&0o022 or p.read_bytes()!=b'{"host":"files.example.invalid","expiresAt":0}':
     raise SystemExit("INVALID_SYNTHETIC_CREDENTIAL")
-# Known active local owner web endpoint. Do not send any request or bytes.
+# Synthetic loopback listener only. The host harness requires positive
+# TCP/UDP controls on both sides and no sandbox packet at the listener.
+port=int(os.environ["MAIL_PDF_LAB_TEST_PORT"])
+if not 1024<=port<=65535:
+    raise SystemExit("INVALID_LAB_TEST_PORT")
+target=("127.0.0.1",port)
 with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as s:
     s.settimeout(2)
-    try:s.connect(("127.0.0.1",18084))
+    try:s.connect(target)
+    except TimeoutError:
+        print("PDF_LAB_TCP_TIMEOUT_REQUIRES_HOST_CONTROLS",flush=True)
     except OSError as e:
-        if e.errno not in (errno.EPERM,errno.EACCES):raise SystemExit("EGRESS_DENIAL_UNCONFIRMED") from None
+        if e.errno not in (errno.EPERM,errno.EACCES):
+            raise SystemExit(f"EGRESS_DENIAL_UNCONFIRMED errno={e.errno}") from None
+        print(f"PDF_LAB_TCP_DENIED errno={e.errno}",flush=True)
     else:raise SystemExit("EGRESS_POLICY_NOT_ENFORCED")
-print("PDF_LAB_MOUNTS_CREDENTIAL_AND_IP_DENIAL_OK",flush=True)
+with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+    s.settimeout(2)
+    try:s.sendto(b"pdf-lab-sandbox",target)
+    except OSError as e:
+        if e.errno not in (errno.EPERM,errno.EACCES):
+            raise SystemExit(f"UDP_PROBE_UNCONFIRMED errno={e.errno}") from None
+        print(f"PDF_LAB_UDP_DENIED errno={e.errno}",flush=True)
+    else:
+        print("PDF_LAB_UDP_ATTEMPT_REQUIRES_HOST_CONTROLS",flush=True)
+print("PDF_LAB_MOUNTS_CREDENTIAL_AND_IP_PROBE_OK",flush=True)
 def disabled(raw):
     try:broker.run_live(raw)
     except ValueError as exc:
