@@ -289,3 +289,8 @@ Commit 2ba3f566b893056850304beaa78a4354cb38af5e; CI 47668662088 checks 146142399
 ## 11G.5-C — Private gateway-to-owner intake candidate
 
 The optional MCP intake now accepts an asynchronous adapter. Add bounded Unix framing, strict request and receipt, fixed local path supplied by the trusted harness, socket UID/mode checks, timeouts and no automatic retry. Owner-side synthetic arm remains the only source of the expected digest; only exact reference is transferred, no cookie, key, nonce or approval flag. Three tests exercise actual loopback MCP and Unix transport, owner decision, bad socket metadata, mismatched/reused reference and oversized response. No real host admitted, no download, no commercial approval or sending. CI pending. This Node lab server relies on same-UID filesystem DAC and a trusted private path, not independently authenticated peer credentials; it is not the final cross-UID production handoff. No new socket or service provisioned on OVH. Before live use, enforce root-owned protected socket/group, exact gateway peer identity and owner-only state, independent real reference/digest review, and actual egress/worker gate. Existing production entrypoints unchanged.
+
+
+## 11G.5-C — Type contract correction
+
+CI 47668920477 failed at TypeScript checking (six TS2345 errors): the socket factory advertised the wider synchronous-or-asynchronous intake interface, although its implementation always returns a Promise. Narrow the factory return contract to Promise<PdfIntakeReceipt>; preserve the wider MCP adapter interface and all runtime behavior. No tests were executed in the failed run. Corrected CI pending. Do not advance to cross-UID validation until this baseline passes.

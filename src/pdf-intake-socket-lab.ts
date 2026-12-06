@@ -5,7 +5,7 @@ import {createServer,createConnection,type Socket} from 'node:net';
 import {lstatSync} from 'node:fs';
 import * as z from 'zod/v4';
 import {pdfReferenceSchema} from './pdf-reference-only.ts';
-import type {PdfIntakeAdapter} from './pdf-reference-intake-lab.ts';
+import type {PdfIntakeAdapter,PdfIntakeReceipt} from './pdf-reference-intake-lab.ts';
 const LIMIT=16384,RECEIPT=4096;
 const deny=()=>Error('PDF laboratory intake unavailable.');
 const input=z.strictObject({pdf:pdfReferenceSchema});
@@ -57,7 +57,7 @@ export function makePdfIntakeSocketLab(intake:PdfIntakeAdapter){
   });
   return {server,close:()=>{for(const socket of sockets)socket.destroy();server.close();}};
 }
-export function createPdfIntakeSocketLab(path:string,expectedUid:number):PdfIntakeAdapter{
+export function createPdfIntakeSocketLab(path:string,expectedUid:number):{acceptSynthetic:(raw:unknown)=>Promise<PdfIntakeReceipt>}{
   return {async acceptSynthetic(raw){
     try{
       const meta=lstatSync(path);
