@@ -20,7 +20,7 @@ export async function requestSeparatedPdfFixture(path:string,raw:SeparatedPdfReq
     signal.addEventListener('abort',abort,{once:true});
     socket.on('error',abort);
     socket.on('close',()=>{if(!done)abort();});
-    socket.on('connect',()=>{if(signal.aborted)abort();else socket.end(Buffer.concat([header,data]));});
+    socket.on('connect',()=>{if(signal.aborted)abort();else socket.write(Buffer.concat([header,data]));});
     socket.on('data',chunk=>{
       if(done)return;size+=chunk.length;
       if(size>4100){abort();return;}chunks.push(chunk);

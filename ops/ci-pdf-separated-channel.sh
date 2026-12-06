@@ -29,7 +29,7 @@ cleanup(){
 trap cleanup EXIT
 sudo chmod 0755 "$STAGE"
 sudo install -d -m 0755 "$STAGE/src" "$STAGE/test" "$STAGE/test/fixtures" "$STAGE/ops" "$STAGE/node_modules"
-for f in package.json src/pdf-separated-worker-protocol.ts src/pdf-reference-only.ts src/chatgpt-pdf-download.ts src/pdf-reply-collector.ts src/reviewed-send.ts src/outbox.ts test/fixtures/pdf-separated-worker.ts ops/pdf-digest-broker.py ops/pdf-epoch-synthetic-broker.py ops/pdf-separated-channel-ci.py;do
+for f in package.json src/pdf-separated-worker-protocol.ts src/pdf-reference-only.ts src/chatgpt-pdf-download.ts src/pdf-reply-collector.ts src/reviewed-send.ts src/outbox.ts test/fixtures/pdf-separated-worker.ts ops/pdf-digest-broker.py ops/pdf-epoch-synthetic-broker.py ops/pdf-separated-channel-ci.py ops/pdf-channel-cancel-lab.py;do
   git ls-files --error-unmatch "$f" >/dev/null
   test -f "$f" && test ! -L "$f"
   sudo install -m 0644 "$f" "$STAGE/$f"

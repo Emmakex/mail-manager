@@ -85,6 +85,8 @@ jobs:
       - name: Separated PDF worker distinct identity isolation
         timeout-minutes: 2
         run: bash ops/ci-pdf-separated-isolation.sh
+      - name: PDF channel cancellation and bounded child tests
+        run: python3 -m unittest discover -s ops -p 'test_pdf_channel_cancel.py'
       - name: Private separated PDF Unix channel
         timeout-minutes: 2
         run: bash ops/ci-pdf-separated-channel.sh

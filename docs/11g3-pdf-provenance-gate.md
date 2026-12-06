@@ -231,3 +231,12 @@ Commit 22fb9c658983ca875edd1f11f8ea66a025320424; CI 47665585745, checks job 1461
 ## 11G.4-D8 — Private synthetic Unix channel candidate
 
 Reuse the existing synthetic broker and framing with a temporary socket-activated DynamicUser systemd service. Root-owned stage, mode 0600 socket owned by runner, exact SO_PEERCRED UID gate (including root rejection), no IP sockets/egress, bounded runtime. New trusted local socket client sends only the strict separated request and validates bounded response and digest. CI issuer performs actual independent simulated owner login and durable nonce consumption, then dispatches one approved request through the Unix socket, rejects missing/mismatched/reused authorization before dispatch. Root negative tests peer UID independently of socket DAC. No permanent unit installation, no production or real transfer. CI pending. Cancellation closes the issuer connection; remote worker may run until completion or bounded runtime, so live cancellation requires additional enforcement. Root-mediated service setup and synthetic owner identity do not certify actual production authorization or OVH configuration. The old host-only worker remains blocked.
+
+
+## 11G.4-D8 — Certification
+
+Commit 09111438d3a684bd9dc4a2f21309a51da36a8460; CI 47665951355, checks job 146133829666: 164 Node tests passed with no failures; markers PDF_CHANNEL_WRONG_UID_DENIED, PDF_CHANNEL_OWNER_LEDGER_SOCKET_OK and PDF_CHANNEL_CI_OK passed. Production dependency audit reported zero vulnerabilities. Conditional issuer-lab job skipped.
+
+## 11G.4-D9 — Full-duplex cancellation candidate
+
+Replace only the new synthetic channel's half-close framing with length-delimited full-duplex framing. Peer must remain connected and silent while the fixed child runs. Broker monitors actual Unix disconnect, half-close, trailing input and deadline concurrently with bounded nonblocking stdin/stdout; kills and reaps child on denial. Existing UID gate and strict receipt checks retained, original legacy broker unchanged. Four Python tests cover success, trailing/half-close denial, actual running child killed and reaped after disconnect, and output bound. Existing CI socket activation now exercises the new framing. CI pending. Cancellation is process-level in this synthetic path, not proof of actual network cancellation or reversal of bytes already transferred. No production service changes, actual PDF transfer, network allowance or send. Before live pilot, certify exact OVH boundary and independent owner action with actual host reference.
