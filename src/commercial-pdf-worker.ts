@@ -43,13 +43,14 @@ type PrivateDispatch=(request:CommercialStorageRequest,active:()=>boolean)=>Prom
 // current session. Claim is durable and consumed before dispatch, never retried.
 // The owner token is not exported to the worker or persisted in its database.
 export async function dispatchCommercialStorage(consent:CommercialPdfConsent,raw:unknown,reference:unknown,token:unknown,
-  key:Buffer,dispatch:PrivateDispatch,clock=Date.now){
+  key:Buffer,dispatch:PrivateDispatch,clock=Date.now,maxDeadline?:number){
   const input=z.strictObject({binding:commercialPdfBindingSchema,referenceCommitment:hex}).parse(raw);
   const ref=referenceSchema.parse(reference);
   if(commercialReferenceCommitment(ref)!==input.referenceCommitment||!Buffer.isBuffer(key)||key.length!==32)throw deny();
+  if(maxDeadline!==undefined&&(!Number.isSafeInteger(maxDeadline)||maxDeadline<=clock()))throw deny();
   const grant=await consent.claim(input,token);
   const payload=payloadSchema.parse({purpose:'commercial-pdf-worker-v1',binding:grant.binding,
-    referenceCommitment:grant.referenceCommitment,reference:ref,deadline:grant.deadline});
+    referenceCommitment:grant.referenceCommitment,reference:ref,deadline:Math.min(grant.deadline,maxDeadline??grant.deadline)});
   checkTime(payload,clock(),grant.active);
   // One dispatch attempt; any loss after the claim requires reconciliation.
   const response=await dispatch({payload,mac:mac(key,payload)},grant.active);

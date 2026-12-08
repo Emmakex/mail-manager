@@ -6,11 +6,12 @@ import * as z from 'zod/v4';
 import {OwnerSessions,OWNER_ORIGIN,ownerPostAllowed,ownerCookie,clearOwnerCookie,readOwnerCookie} from './owner-review-session.ts';
 import type {OwnerReviewApi} from './owner-review-plans.ts';
 import {publicationReceiptSchema,type OwnerApprovalPublisher} from './owner-approval-client.ts';
+import type {CommercialPdfStorageFlow} from './commercial-pdf-storage-flow.ts';
 import type {CommercialPdfConsent} from './commercial-pdf-consent.ts';
 import type {PdfOwnerPilot} from './pdf-owner-pilot.ts';
 import type {PdfOwnerReviewLab} from './pdf-owner-review-lab.ts';
 import {OwnerIngress,OWNER_CLIENT_HEADER} from './owner-ingress.ts';
-import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewRecoveryPage,reviewLocation,pdfLabLocation,pdfLabLoginPage,pdfLabReviewPage,pdfStorageReviewPage} from './owner-review-ui.ts';
+import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewRecoveryPage,reviewLocation,pdfLabLocation,pdfLabLoginPage,pdfLabReviewPage,pdfStorageReviewPage,pdfStorageStartPage} from './owner-review-ui.ts';
 const uuid=z.uuid(),hex=z.string().regex(/^[a-f0-9]{64}$/);
 const HOST=new URL(OWNER_ORIGIN).host;
 const PRELOGIN='__Host-mail-prelogin';
@@ -35,7 +36,9 @@ async function form(req:IncomingMessage,keys:string[],alternate?:string[]){
   const params=new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   return exact(params,alternate&&params.has('reviewId')?alternate:keys);
 }
-export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>,pdfStorage?:Pick<CommercialPdfConsent,'review'|'decide'>){
+export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>,pdfStorage?:Pick<CommercialPdfConsent,'review'|'decide'>,pdfFlow?:CommercialPdfStorageFlow){
+  if(pdfFlow&&(pdfStorage||pdfLab||pdfPilot))throw Error('Separate storage mode required');
+  const storage=pdfFlow??pdfStorage;
   if(pdfLab&&pdfPilot)throw Error('Separate PDF modes required');
   const pdf=pdfPilot??pdfLab;
   const ingress=new OwnerIngress();
@@ -88,12 +91,18 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
         // Storage decisions are a distinct, opt-in mode. A trusted private
         // caller must already have created a review bound to this owner session.
         // Never rebind an old review after login or accept metadata from a URL.
+        if(url.pathname==='/owner/pdf-storage-start'){
+          if(!pdfFlow)return deny(404);
+          const reviewId=hex.parse(exact(url.searchParams,['reviewId']).reviewId);
+          if(!token||!sessions.authenticated(token))return deny(401);
+          return html(res,200,pdfStorageStartPage(pdfFlow.previewStart(reviewId,token)));
+        }
         if(url.pathname==='/owner/pdf-storage-review'){
-          if(!pdfStorage)return deny(404);
+          if(!storage)return deny(404);
           stage='pdf_storage_review';
           const reviewId=hex.parse(exact(url.searchParams,['reviewId']).reviewId);
           if(!token||!sessions.authenticated(token))return deny(401);
-          const p=await pdfStorage.review(reviewId,token);
+          const p=await storage.review(reviewId,token);
           if(p.binding.reviewId!==reviewId||p.binding.purpose!=='commercial-pdf-storage-v1')return deny(403);
           return html(res,200,pdfStorageReviewPage(p));
         }
@@ -170,16 +179,32 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
         return redirect(res,isPdf?pdfLabLocation(target,!!pdfPilot):reviewLocation('draftId',target));
       }
       if(!token||!sessions.authenticated(token))return deny(401);
+      if(url.pathname==='/owner/pdf-storage-start'){
+        if(!pdfFlow)return deny(404);
+        const data=await form(req,['reviewId','csrf']);
+        const reviewId=hex.parse(data.reviewId);
+        await pdfFlow.start(reviewId,token,hex.parse(data.csrf));
+        return redirect(res,'/owner/pdf-storage-review?reviewId='+reviewId);
+      }
       if(url.pathname==='/owner/pdf-storage-approve'||url.pathname==='/owner/pdf-storage-reject'){
-        if(!pdfStorage)return deny(404);
+        if(!storage)return deny(404);
         stage='pdf_storage_decision';
         const data=await form(req,['reviewId','csrf']);
         const reviewId=hex.parse(data.reviewId),csrf=hex.parse(data.csrf);
         const decision=url.pathname.endsWith('approve')?'approve':'reject';
         try{
-          const r=await pdfStorage.decide(reviewId,token,csrf,decision);
+          const r=await storage.decide(reviewId,token,csrf,decision);
           if(r.reviewId!==reviewId||r.state!==(decision==='approve'?'authorized':'rejected')||
              r.attachmentStored!==false||r.approvalCreated!==false||r.sent!==false)return deny(403);
+          if(decision==='approve'&&pdfFlow){
+            try{
+              const receipt=await pdfFlow.store(reviewId,token);
+              if(receipt.reviewId!==reviewId||!receipt.attachmentStored||receipt.approvalCreated||receipt.sent)throw Error('Invalid receipt');
+              return html(res,200,resultPage('PDF almacenado','SHA-256: '+receipt.attachment.sha256+' · '+receipt.attachment.size+' bytes. No se ha aprobado ni enviado ningún correo.',true));
+            }catch{
+              return html(res,409,resultPage('Almacenamiento no confirmado','No repitas la operación. Comprueba el recibo persistente antes de continuar. Esta página no autoriza ni envía correos.',true));
+            }
+          }
           return html(res,200,resultPage(decision==='approve'?'Almacenamiento autorizado':'Almacenamiento rechazado',
             decision==='approve'?'La autorización específica se ha registrado. Todavía no se ha descargado ni almacenado ningún PDF por esta ruta. No se ha aprobado ni enviado ningún correo.':'La revisión de almacenamiento se ha cerrado. No se ha descargado ni almacenado ningún PDF por esta ruta, ni aprobado ni enviado ningún correo.',true));
         }catch{return deny(403);}
