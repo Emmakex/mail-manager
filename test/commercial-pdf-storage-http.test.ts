@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {request} from 'node:http';
 import {once} from 'node:events';
 import {OwnerSessions,OWNER_ORIGIN,ownerCookie} from '../src/owner-review-session.ts';
-import {OwnerReviewPlans} from '../src/owner-review-plans.ts';
+import {OwnerReviewPlans,readReviewableDraft} from '../src/owner-review-plans.ts';
 import {CommercialPdfConsent} from '../src/commercial-pdf-consent.ts';
 import {Outbox} from '../src/outbox.ts';
 import {makeOwnerReviewHttp} from '../src/owner-review-http.ts';
@@ -18,7 +18,7 @@ test('storage HTTP is opt-in, authenticated, exact and independent of diagnostic
   const draft=ledger.prepare({brand:'iaempleado',leadId:'LEAD-9999',to:'recipient@example.invalid',subject:'Fixture <img>',body:'Synthetic <script>alert(1)</script>',basis:'Explicit test invitation',evidenceUrl:'https://example.invalid/invite'},'sender@example.invalid');
   const reviewId='a'.repeat(64);
   const input={binding:{purpose:'commercial-pdf-storage-v1',reviewId,draftId:draft.id,draftDigest:draft.digest,attachment:{filename:'profile.pdf',size:42,sha256:'b'.repeat(64)},expiresAt:now+60000},referenceCommitment:'c'.repeat(64)};
-  const storage=new CommercialPdfConsent(db,sessions,async()=>draft,()=>now);
+  const storage=new CommercialPdfConsent(db,sessions,async id=>readReviewableDraft(ledger.db,id),()=>now);
   await storage.begin(input,token);
   const server=makeOwnerReviewHttp(sessions,plans,()=>now,undefined,false,undefined,undefined,storage).listen(0,'127.0.0.1');
   const disabled=makeOwnerReviewHttp(sessions,plans,()=>now).listen(0,'127.0.0.1');
