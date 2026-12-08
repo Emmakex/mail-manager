@@ -2,7 +2,7 @@
 
 ## Accepted evidence, 6 December 2026
 
-The owner selected the synthetic PDF through ChatGPT, reviewed the exact destination and authorized one digest-only transfer in the independent HTTPS portal. MCP `mail_get_pdf_receipt` returned state verified, integrityVerified true, bytesRetrieved true, size 27032, mime application/pdf, SHA-256 93c4058064b7d4e5217b3ec7365db84b8fdc66db7b1d4dcf388bca3cfc621742. Review ID 7f40ab48375d84c82ee55da27be618bd1ba339595a6d3be12d268254b4c18990. The receipt explicitly reports provenanceVerified false, attachmentStored false, approvalCreated false and sent false. This proves matching bytes, not provider provenance. Post-rollback lookup was not yet observed at the time of this record. No existing diagnostic consent authorizes storage or commercial use.
+The owner selected the synthetic PDF through ChatGPT, reviewed the exact destination and authorized one digest-only transfer in the independent HTTPS portal. MCP `mail_get_pdf_receipt` returned state verified, integrityVerified true, bytesRetrieved true, size 27032, mime application/pdf, SHA-256 93c4058064b7d4e5217b3ec7365db84b8fdc66db7b1d4dcf388bca3cfc621742. Review ID 7f40ab48375d84c82ee55da27be618bd1ba339595a6d3be12d268254b4c18990. The receipt explicitly reports provenanceVerified false, attachmentStored false, approvalCreated false and sent false. This proves matching bytes, not provider provenance. On 8 December 2026, an authenticated MCP lookup of the same persistent receipt again returned `verified`, the exact SHA-256 and 27032 bytes, with `provenanceVerified`, `attachmentStored`, `approvalCreated` and `sent` all false. This establishes later receipt readability; the live rollback configuration was not independently inspected during that lookup. No existing diagnostic consent authorizes storage or commercial use.
 
 ## Next implementation, without a new CRM or mail transport
 
@@ -23,3 +23,10 @@ The current branch now adds `CommercialPdfConsent`: a separate purpose-specific 
 The bounded cleanup primitive runs only with the dedicated storage identity and a quiesced worker; a production operator must install exclusive coordination and retention execution before enabling storage. It unlinks expired files and stale private temporary files, ignores foreign names and refuses unsafe links/permissions. No claim of physical media erasure. No cleanup schedule or production storage is enabled.
 
 Next: actual storage-specific browser route, pinned worker and authenticated dispatch wiring; use the existing private approval publisher for final exact draft+attachment approval. The previous digest-only pilot remains unchanged. This commit is candidate code with offline tests, not a production deployment.
+
+## Verification checkpoint — 8 December 2026
+
+- Candidate commit `544ec08811ae75bd460f0ba1b4a79cacce393657`: [Mail Manager CI](https://github.com/Emmakex/mail-manager/actions/runs/47686060063) completed successfully (pull request event).
+- Authenticated MCP status: mailbox access enabled, sending disabled. Dedicated groups Fliparas, IA Empleado and Kairoseth report configuration and credentials available; this is readiness, not a new IMAP/SMTP connectivity test.
+- Next implementation gate: distinct storage-specific owner HTTP route, exact draft/reference binding and authenticated one-use worker dispatch. Keep diagnostic consent separate; require bounded cleanup and a separately authorized synthetic storage test before any real attachment storage. Final draft approval and send remain separate.
+- Documentation-only checkpoint. No production changes, downloads, new approvals, storage, email sending or merge to main.
