@@ -1,0 +1,8 @@
+# Disabled candidate: install only after cleanup service is explicitly enabled.
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=5s
+Unit=mail-commercial-pdf-cleanup.service
+[Install]
+WantedBy=timers.target

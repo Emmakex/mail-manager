@@ -1,0 +1,23 @@
+# Disabled candidate. Enable cleanup only with the certified storage runtime.
+[Service]
+Type=oneshot
+User=mail-pdf-storage
+Group=mail-pdf-storage
+WorkingDirectory=/opt/mail-manager-pdf-storage/current
+ExecStart=/usr/bin/python3 -I -B /opt/mail-manager-pdf-storage/current/ops/commercial-pdf-storage-cleanup.py
+Environment=MAIL_COMMERCIAL_CLEANUP_ENABLED=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+ReadWritePaths=/var/lib/mail-manager-pdf-storage /var/lib/mail-manager-pdf-attachments
+InaccessiblePaths=/var/lib/mail-manager /var/lib/mail-manager-owner /etc/mail-manager /etc/mail-manager-owner /etc/mail-manager-oauth /etc/mail-crm
+TimeoutStartSec=15s
+KillMode=control-group

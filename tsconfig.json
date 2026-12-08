@@ -16,6 +16,9 @@
     "ops/approve-reviewed.ts",
     "ops/publish-owner-approval.ts",
     "ops/owner-approval-lab.ts",
-    "ops/owner-live-readonly-probe.ts"
+    "ops/owner-live-readonly-probe.ts",
+    "ops/commercial-pdf-storage-worker.ts",
+    "ops/commercial-pdf-storage-cleanup.ts",
+    "ops/commercial-pdf-draft-worker.ts"
   ]
 }

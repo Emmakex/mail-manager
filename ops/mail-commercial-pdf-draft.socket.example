@@ -1,0 +1,8 @@
+# Disabled candidate: separate storage-only group, no existing owner socket access.
+[Socket]
+ListenStream=/run/mail-pdf-storage/draft.sock
+SocketUser=root
+SocketGroup=mail-pdf-storage
+SocketMode=0660
+RemoveOnStop=yes
+Service=mail-commercial-pdf-draft.service
