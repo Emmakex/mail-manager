@@ -12,7 +12,10 @@ class BrokerTest(unittest.TestCase):
                 finally:a.close()
             t=threading.Thread(target=work);t.start()
             try:
-                b.settimeout(5);b.sendall(struct.pack("!I",2)+b"{}")
+                b.settimeout(5)
+                # Unauthorized peers must be rejected before reading any request.
+                # Sending after the broker closes races with the intended denial.
+                if owner_uid==os.getuid():b.sendall(struct.pack("!I",2)+b"{}")
                 data=b""
                 while True:
                     part=b.recv(4096)
