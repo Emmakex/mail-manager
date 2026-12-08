@@ -6,10 +6,11 @@ import * as z from 'zod/v4';
 import {OwnerSessions,OWNER_ORIGIN,ownerPostAllowed,ownerCookie,clearOwnerCookie,readOwnerCookie} from './owner-review-session.ts';
 import type {OwnerReviewApi} from './owner-review-plans.ts';
 import {publicationReceiptSchema,type OwnerApprovalPublisher} from './owner-approval-client.ts';
+import type {CommercialPdfConsent} from './commercial-pdf-consent.ts';
 import type {PdfOwnerPilot} from './pdf-owner-pilot.ts';
 import type {PdfOwnerReviewLab} from './pdf-owner-review-lab.ts';
 import {OwnerIngress,OWNER_CLIENT_HEADER} from './owner-ingress.ts';
-import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewRecoveryPage,reviewLocation,pdfLabLocation,pdfLabLoginPage,pdfLabReviewPage} from './owner-review-ui.ts';
+import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewRecoveryPage,reviewLocation,pdfLabLocation,pdfLabLoginPage,pdfLabReviewPage,pdfStorageReviewPage} from './owner-review-ui.ts';
 const uuid=z.uuid(),hex=z.string().regex(/^[a-f0-9]{64}$/);
 const HOST=new URL(OWNER_ORIGIN).host;
 const PRELOGIN='__Host-mail-prelogin';
@@ -34,7 +35,7 @@ async function form(req:IncomingMessage,keys:string[],alternate?:string[]){
   const params=new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   return exact(params,alternate&&params.has('reviewId')?alternate:keys);
 }
-export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>){
+export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>,pdfStorage?:Pick<CommercialPdfConsent,'review'|'decide'>){
   if(pdfLab&&pdfPilot)throw Error('Separate PDF modes required');
   const pdf=pdfPilot??pdfLab;
   const ingress=new OwnerIngress();
@@ -84,6 +85,18 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
         stage='get_origin';
         if(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')return deny(400);
         if(req.headers.origin!==undefined&&req.headers.origin!==OWNER_ORIGIN)return deny(403);
+        // Storage decisions are a distinct, opt-in mode. A trusted private
+        // caller must already have created a review bound to this owner session.
+        // Never rebind an old review after login or accept metadata from a URL.
+        if(url.pathname==='/owner/pdf-storage-review'){
+          if(!pdfStorage)return deny(404);
+          stage='pdf_storage_review';
+          const reviewId=hex.parse(exact(url.searchParams,['reviewId']).reviewId);
+          if(!token||!sessions.authenticated(token))return deny(401);
+          const p=await pdfStorage.review(reviewId,token);
+          if(p.binding.reviewId!==reviewId||p.binding.purpose!=='commercial-pdf-storage-v1')return deny(403);
+          return html(res,200,pdfStorageReviewPage(p));
+        }
         // Keep decision POSTs exact. Only review GETs may normalize one known
         // ChatGPT attribution parameter; unknown/duplicate parameters fail closed.
         let forceLogin=false;
@@ -157,6 +170,20 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
         return redirect(res,isPdf?pdfLabLocation(target,!!pdfPilot):reviewLocation('draftId',target));
       }
       if(!token||!sessions.authenticated(token))return deny(401);
+      if(url.pathname==='/owner/pdf-storage-approve'||url.pathname==='/owner/pdf-storage-reject'){
+        if(!pdfStorage)return deny(404);
+        stage='pdf_storage_decision';
+        const data=await form(req,['reviewId','csrf']);
+        const reviewId=hex.parse(data.reviewId),csrf=hex.parse(data.csrf);
+        const decision=url.pathname.endsWith('approve')?'approve':'reject';
+        try{
+          const r=await pdfStorage.decide(reviewId,token,csrf,decision);
+          if(r.reviewId!==reviewId||r.state!==(decision==='approve'?'authorized':'rejected')||
+             r.attachmentStored!==false||r.approvalCreated!==false||r.sent!==false)return deny(403);
+          return html(res,200,resultPage(decision==='approve'?'Almacenamiento autorizado':'Almacenamiento rechazado',
+            decision==='approve'?'La autorización específica se ha registrado. Todavía no se ha descargado ni almacenado ningún PDF por esta ruta. No se ha aprobado ni enviado ningún correo.':'La revisión de almacenamiento se ha cerrado. No se ha descargado ni almacenado ningún PDF por esta ruta, ni aprobado ni enviado ningún correo.',true));
+        }catch{return deny(403);}
+      }
       const labDecision=url.pathname==='/owner/pdf-approve'||url.pathname==='/owner/pdf-reject';
       const commercialDecision=url.pathname==='/owner/approve'||url.pathname==='/owner/reject';
       let commercialForm:Record<string,string>|undefined;

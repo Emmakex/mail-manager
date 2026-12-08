@@ -30,3 +30,9 @@ Next: actual storage-specific browser route, pinned worker and authenticated dis
 - Authenticated MCP status: mailbox access enabled, sending disabled. Dedicated groups Fliparas, IA Empleado and Kairoseth report configuration and credentials available; this is readiness, not a new IMAP/SMTP connectivity test.
 - Next implementation gate: distinct storage-specific owner HTTP route, exact draft/reference binding and authenticated one-use worker dispatch. Keep diagnostic consent separate; require bounded cleanup and a separately authorized synthetic storage test before any real attachment storage. Final draft approval and send remain separate.
 - Documentation-only checkpoint. No production changes, downloads, new approvals, storage, email sending or merge to main.
+
+## Storage-specific browser candidate
+
+The optional owner HTTP adapter now exposes a dedicated GET review and separate POST approve/reject paths only when a `CommercialPdfConsent` adapter is injected. It renders exact draft identity, recipient, message, filename, size, hash and expiry, using the existing escaping and security headers. No file reference is accepted in browser fields. A review must have been created by a trusted private caller in the same authenticated session; a new login cannot adopt it. The storage decision cannot approve or send mail and does not dispatch/download/store anything. The production worker and public edge are deliberately unchanged. Synthetic HTTP integration coverage exercises the real consent/session implementation; CI must pass before any activation.
+
+Remaining: trusted intake and session-bound review creation, independently authenticated storage dispatch/worker and retention coordination, then isolated synthetic storage certification. No public activation or commercial send is included.
