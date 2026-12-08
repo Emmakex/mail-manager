@@ -66,3 +66,8 @@ export function pdfStorageStartPage(p:ReturnType<import('./commercial-pdf-storag
   const b=p.binding;
   return page('Abrir revisión de almacenamiento','<section class="panel"><h1>Revisar PDF comercial</h1><p>Abre la revisión exacta del documento seleccionado. Este paso no descarga ni almacena el archivo.</p><p class="digest">'+visible(b.attachment.filename)+' · '+escape(b.attachment.sha256)+'</p><form method="post" action="/owner/pdf-storage-start">'+field('reviewId',b.reviewId)+field('csrf',p.csrf)+'<button type="submit">Abrir revisión de almacenamiento</button></form></section>',true);
 }
+
+
+export function pdfStorageLoginPage(reviewId:string,csrf:string,failed=false){
+  return page('Acceso privado PDF comercial','<section class="panel"><div class="eyebrow">Acceso del propietario</div><h1>Revisar almacenamiento PDF comercial</h1><p class="muted">Usa la credencial independiente de Mail Manager. Iniciar sesión no descarga, almacena, aprueba ni envía documentos.</p>'+(failed?'<p role="alert" class="notice">Acceso no disponible. Comprueba tu credencial o inténtalo más tarde.</p>':'')+'<form method="post" action="/owner/pdf-storage-login">'+field('reviewId',reviewId)+field('csrf',csrf)+'<label for="password">Clave de propietario</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="64" spellcheck="false"><button type="submit">Acceder a la revisión</button></form></section>');
+}

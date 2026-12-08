@@ -11,7 +11,7 @@ import type {CommercialPdfConsent} from './commercial-pdf-consent.ts';
 import type {PdfOwnerPilot} from './pdf-owner-pilot.ts';
 import type {PdfOwnerReviewLab} from './pdf-owner-review-lab.ts';
 import {OwnerIngress,OWNER_CLIENT_HEADER} from './owner-ingress.ts';
-import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewRecoveryPage,reviewLocation,pdfLabLocation,pdfLabLoginPage,pdfLabReviewPage,pdfStorageReviewPage,pdfStorageStartPage} from './owner-review-ui.ts';
+import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewRecoveryPage,reviewLocation,pdfLabLocation,pdfLabLoginPage,pdfLabReviewPage,pdfStorageReviewPage,pdfStorageStartPage,pdfStorageLoginPage} from './owner-review-ui.ts';
 const uuid=z.uuid(),hex=z.string().regex(/^[a-f0-9]{64}$/);
 const HOST=new URL(OWNER_ORIGIN).host;
 const PRELOGIN='__Host-mail-prelogin';
@@ -42,8 +42,8 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
   if(pdfLab&&pdfPilot)throw Error('Separate PDF modes required');
   const pdf=pdfPilot??pdfLab;
   const ingress=new OwnerIngress();
-  const loginChallenges=new Map<string,{target:string;kind:'draft'|'pdf';expires:number;source:string}>();
-  function loginForm(res:ServerResponse,target:string,source:string,previous?:string,failed=false,kind:'draft'|'pdf'='draft'){
+  const loginChallenges=new Map<string,{target:string;kind:'draft'|'pdf'|'storage';expires:number;source:string}>();
+  function loginForm(res:ServerResponse,target:string,source:string,previous?:string,failed=false,kind:'draft'|'pdf'|'storage'='draft'){
     for(const [k,v] of loginChallenges)if(v.expires<=now())loginChallenges.delete(k);
     // Reload replaces the caller's own outstanding challenge. No cross-source eviction.
     if(previous){const old=loginChallenges.get(hash(previous));if(old?.source===source)loginChallenges.delete(hash(previous));}
@@ -53,7 +53,7 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
     }
     const csrf=randomBytes(32).toString('hex');
     loginChallenges.set(hash(csrf),{target,kind,expires:now()+300000,source});
-    res.setHeader('Set-Cookie',preCookie(csrf,300));return html(res,failed?401:200,kind==='draft'?loginPage(target,csrf,failed):pdfLabLoginPage(target,csrf,failed,!!pdfPilot));
+    res.setHeader('Set-Cookie',preCookie(csrf,300));return html(res,failed?401:200,kind==='draft'?loginPage(target,csrf,failed):kind==='storage'?pdfStorageLoginPage(target,csrf,failed):pdfLabLoginPage(target,csrf,failed,!!pdfPilot));
   }
   function html(res:ServerResponse,status:number,body:string){
     res.statusCode=status;res.setHeader('Content-Type','text/html; charset=utf-8');res.end(body);
@@ -93,8 +93,11 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
         // Never rebind an old review after login or accept metadata from a URL.
         if(url.pathname==='/owner/pdf-storage-start'){
           if(!pdfFlow)return deny(404);
-          const reviewId=hex.parse(exact(url.searchParams,['reviewId']).reviewId);
-          if(!token||!sessions.authenticated(token))return deny(401);
+          const p=url.searchParams,tracked=p.has('utm_source');
+          if(tracked){if(p.getAll('utm_source').length!==1||p.get('utm_source')!=='chatgpt.com')return deny(400);p.delete('utm_source');}
+          const reviewId=hex.parse(exact(p,['reviewId']).reviewId);
+          if(tracked)return redirect(res,'/owner/pdf-storage-start?reviewId='+reviewId);
+          if(!token||!sessions.authenticated(token))return loginForm(res,reviewId,source,cookieValue(req.headers.cookie,PRELOGIN),false,'storage');
           return html(res,200,pdfStorageStartPage(pdfFlow.previewStart(reviewId,token)));
         }
         if(url.pathname==='/owner/pdf-storage-review'){
@@ -161,12 +164,13 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
       stage='post_guard';
       if(req.method!=='POST'||url.search)return deny(405);
       if(!ownerPostAllowed(req.headers.origin,req.headers['content-type']))return deny(403);
-      if(url.pathname==='/owner/login'||url.pathname==='/owner/pdf-login'){
+      if(url.pathname==='/owner/login'||url.pathname==='/owner/pdf-login'||url.pathname==='/owner/pdf-storage-login'){
         stage='login';
-        const labLogin=url.pathname==='/owner/pdf-login';
+        const labLogin=url.pathname==='/owner/pdf-login',storageLogin=url.pathname==='/owner/pdf-storage-login';
+        if(storageLogin&&!pdfFlow)return deny(404);
         if(labLogin&&!pdfLab)return deny(404);
-        const data=await form(req,labLogin?['reviewId','csrf','password']:['draftId','csrf','password'],!labLogin&&pdfPilot?['reviewId','csrf','password']:undefined);
-        const isPdf='reviewId' in data,kind=isPdf?'pdf':'draft',field=isPdf?'reviewId':'draftId';
+        const data=await form(req,labLogin||storageLogin?['reviewId','csrf','password']:['draftId','csrf','password'],!labLogin&&!storageLogin&&pdfPilot?['reviewId','csrf','password']:undefined);
+        const isPdf='reviewId' in data,kind=storageLogin?'storage':isPdf?'pdf':'draft',field=isPdf?'reviewId':'draftId';
         const target=(isPdf?hex:uuid).parse(data[field]),csrf=hex.parse(data.csrf);
         const ck=cookieValue(req.headers.cookie,PRELOGIN);
         if(!ck||!timingSafeEqual(Buffer.from(ck,'hex'),Buffer.from(csrf,'hex')))return deny(403);
@@ -176,7 +180,7 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
         const authenticated=await sessions.login(data.password);
         if(!authenticated)return loginForm(res,target,source,undefined,true,kind);
         res.setHeader('Set-Cookie',[ownerCookie(authenticated),preCookie('',0)]);
-        return redirect(res,isPdf?pdfLabLocation(target,!!pdfPilot):reviewLocation('draftId',target));
+        return redirect(res,storageLogin?'/owner/pdf-storage-start?reviewId='+target:isPdf?pdfLabLocation(target,!!pdfPilot):reviewLocation('draftId',target));
       }
       if(!token||!sessions.authenticated(token))return deny(401);
       if(url.pathname==='/owner/pdf-storage-start'){

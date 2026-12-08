@@ -1,0 +1,7 @@
+# Candidate only; not installed. Existing owner service/identity retained.
+[Service]
+Environment=MAIL_OWNER_COMMERCIAL_PDF=0
+LoadCredential=storage-permit.json:/run/mail-pdf-storage/permit.json
+LoadCredential=storage-worker.key:/run/mail-pdf-storage/worker.key
+ReadWritePaths=/run/mail-pdf-storage/owner
+InaccessiblePaths=/var/lib/mail-manager-pdf-storage /var/lib/mail-manager-pdf-attachments
