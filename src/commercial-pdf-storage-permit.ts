@@ -25,3 +25,31 @@ export function checkCommercialStoragePermit(raw:unknown,reference:string,bindin
   reviewedPdfTarget(reference,p.host);
   return p;
 }
+
+
+// The operator provisions one exact draft/PDF and one pinned destination,
+// not the transient signed URL. Only the authenticated owner intake may
+// capture that URL; the worker independently derives the same exact permit
+// after authenticating the owner's one-shot dispatch.
+const policySchema=schema.omit({referenceCommitment:true}).extend({purpose:z.literal('commercial-pdf-storage-policy-v1')}).strict();
+export type CommercialStoragePolicy=z.infer<typeof policySchema>;
+export function parseCommercialStoragePolicy(raw:unknown,now=Date.now()){
+  const p=policySchema.parse(raw);
+  parseCommercialStoragePermit({...p,purpose:'commercial-pdf-storage-permit-v1',referenceCommitment:'0'.repeat(64)},now);
+  return p;
+}
+export function deriveCommercialStoragePermit(raw:unknown,reference:string,now=Date.now()){
+  const p=parseCommercialStoragePolicy(raw,now);
+  reviewedPdfTarget(reference,p.host);
+  return parseCommercialStoragePermit({...p,purpose:'commercial-pdf-storage-permit-v1',referenceCommitment:commercialReferenceCommitment(reference)},now);
+}
+export function parseCommercialStorageConfig(raw:unknown,now=Date.now()){
+  if(raw&&typeof raw==='object'&&'purpose' in raw&&raw.purpose==='commercial-pdf-storage-policy-v1')
+    return parseCommercialStoragePolicy(raw,now);
+  return parseCommercialStoragePermit(raw,now);
+}
+export function checkCommercialStorageConfig(raw:unknown,reference:string,binding:CommercialPdfBinding,deadline:number,now=Date.now()){
+  const config=parseCommercialStorageConfig(raw,now);
+  const exact=config.purpose==='commercial-pdf-storage-policy-v1'?deriveCommercialStoragePermit(config,reference,now):config;
+  return checkCommercialStoragePermit(exact,reference,binding,deadline,now);
+}

@@ -2,11 +2,12 @@
 // Private production candidate. Loopback only; not a public MCP endpoint.
 import {fstatSync,readFileSync} from 'node:fs';
 import {CommercialPdfConsent} from './commercial-pdf-consent.ts';
+import {CommercialPdfDynamicFlow} from './commercial-pdf-dynamic-flow.ts';
 import {CommercialPdfStorageFlow} from './commercial-pdf-storage-flow.ts';
 import {makeCommercialPdfIntake} from './commercial-pdf-intake.ts';
 import {makePdfCommercialIntakeSocket,COMMERCIAL_OWNER_SOCKET} from './commercial-pdf-intake-socket.ts';
 import {dispatchCommercialStorageUnix} from './commercial-pdf-storage-channel.ts';
-import {parseCommercialStoragePermit} from './commercial-pdf-storage-permit.ts';
+import {parseCommercialStorageConfig} from './commercial-pdf-storage-permit.ts';
 import {DatabaseSync} from 'node:sqlite';
 import {constants,openSync,closeSync,lstatSync,chmodSync,fsyncSync,writeSync} from 'node:fs';
 import {join} from 'node:path';
@@ -92,7 +93,7 @@ function main(){
     stage='COMMERCIAL_PDF_SETUP';
     const storageFlag=process.env.MAIL_OWNER_COMMERCIAL_PDF??'0';
     if(storageFlag!=='0'&&storageFlag!=='1'||storageFlag==='1'&&(pilot||edge!=='1'))throw Error('Separate storage mode required');
-    let flow:CommercialPdfStorageFlow|undefined,storageIntake:ReturnType<typeof makePdfCommercialIntakeSocket>|undefined;
+    let flow:CommercialPdfStorageFlow|CommercialPdfDynamicFlow|undefined,storageIntake:ReturnType<typeof makePdfCommercialIntakeSocket>|undefined;
     if(storageFlag==='1'){
       const parent=lstatSync('/run/mail-pdf-storage'),priv=lstatSync('/run/mail-pdf-storage/owner');
       if(!parent.isDirectory()||parent.uid!==0||(parent.mode&0o7777)!==0o755||!priv.isDirectory()||priv.uid!==uid||(priv.mode&0o7777)!==0o700)throw Error('Unsafe storage intake state');
@@ -106,18 +107,25 @@ function main(){
         }finally{closeSync(fd);}
       }
       const bytes=credential('storage-permit.json',4096);
-      let permit:ReturnType<typeof parseCommercialStoragePermit>;
-      try{permit=parseCommercialStoragePermit(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));}finally{bytes.fill(0);}
+      let config:ReturnType<typeof parseCommercialStorageConfig>;
+      try{config=parseCommercialStorageConfig(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));}finally{bytes.fill(0);}
       const key=credential('storage-worker.key',32);
-      try{flow=new CommercialPdfStorageFlow(permit,new CommercialPdfConsent(db,sessions,createOwnerDraftClient()),sessions,key,dispatchCommercialStorageUnix);}
-      finally{key.fill(0);}
-      const adapter=makeCommercialPdfIntake(permit,flow,()=>{
-        const fd=openSync('/run/mail-pdf-storage/owner/'+permit.binding.reviewId+'.offered',constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW|constants.O_WRONLY,0o600);
+      const burn=()=>{
+        const fd=openSync('/run/mail-pdf-storage/owner/'+config.binding.reviewId+'.offered',constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW|constants.O_WRONLY,0o600);
         try{writeSync(fd,'consumed\n');fsyncSync(fd);}finally{closeSync(fd);}
         const d=openSync('/run/mail-pdf-storage/owner',constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
         try{fsyncSync(d);}finally{closeSync(d);}
-      });
-      storageIntake=makePdfCommercialIntakeSocket(adapter);
+      };
+      try{
+        const consent=new CommercialPdfConsent(db,sessions,createOwnerDraftClient());
+        if(config.purpose==='commercial-pdf-storage-policy-v1'){
+          const dynamic=new CommercialPdfDynamicFlow(config,consent,sessions,key,dispatchCommercialStorageUnix,burn);
+          flow=dynamic;storageIntake=makePdfCommercialIntakeSocket(dynamic);
+        }else{
+          const exact=new CommercialPdfStorageFlow(config,consent,sessions,key,dispatchCommercialStorageUnix);
+          flow=exact;storageIntake=makePdfCommercialIntakeSocket(makeCommercialPdfIntake(config,exact,burn));
+        }
+      }finally{key.fill(0);}
     }
     stage='HTTP_SETUP';
     const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined,edge==='1',undefined,pilot,undefined,flow);

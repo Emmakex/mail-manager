@@ -36,7 +36,7 @@ async function form(req:IncomingMessage,keys:string[],alternate?:string[]){
   const params=new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   return exact(params,alternate&&params.has('reviewId')?alternate:keys);
 }
-export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>,pdfStorage?:Pick<CommercialPdfConsent,'review'|'decide'>,pdfFlow?:CommercialPdfStorageFlow){
+export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>,pdfStorage?:Pick<CommercialPdfConsent,'review'|'decide'>,pdfFlow?:Pick<CommercialPdfStorageFlow,'previewStart'|'start'|'review'|'decide'|'store'>){
   if(pdfFlow&&(pdfStorage||pdfLab||pdfPilot))throw Error('Separate storage mode required');
   const storage=pdfFlow??pdfStorage;
   if(pdfLab&&pdfPilot)throw Error('Separate PDF modes required');

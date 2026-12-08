@@ -5,7 +5,7 @@ import {constants,openSync,closeSync,fstatSync,lstatSync,readSync} from 'node:fs
 import {DatabaseSync} from 'node:sqlite';
 import {CommercialStorageWorker} from '../src/commercial-pdf-worker.ts';
 import {COMMERCIAL_PDF_STAGE,stageCommercialPdf} from '../src/commercial-pdf-stage.ts';
-import {checkCommercialStoragePermit,parseCommercialStoragePermit} from '../src/commercial-pdf-storage-permit.ts';
+import {checkCommercialStorageConfig,parseCommercialStorageConfig} from '../src/commercial-pdf-storage-permit.ts';
 import {createOwnerDraftClient} from '../src/owner-draft-reader.ts';
 import {retrieveChatGPTPdfPinned} from '../src/chatgpt-pdf-download.ts';
 const STATE='/var/lib/mail-manager-pdf-storage',DRAFT_SOCKET='/run/mail-pdf-storage/draft.sock';
@@ -48,7 +48,7 @@ async function main(){
   const parent=lstatSync('/run/mail-pdf-storage'),sock=lstatSync(DRAFT_SOCKET);
   if(!parent.isDirectory()||parent.uid!==0||(parent.mode&0o7777)!==0o755||
     !sock.isSocket()||sock.uid!==0||(sock.mode&0o7777)!==0o660||!process.getgroups?.().includes(sock.gid))throw deny();
-  const permit=parseCommercialStoragePermit(json(credential(dir,'permit.json',4096)));
+  const permit=parseCommercialStorageConfig(json(credential(dir,'permit.json',4096)));
   const key=credential(dir,'worker.key',32);
   try{
     if(key.length!==32)throw deny();
@@ -56,7 +56,7 @@ async function main(){
     try{
       const worker=new CommercialStorageWorker(db,key,createOwnerDraftClient(DRAFT_SOCKET),
         async(reference,binding,deadline,active)=>{
-          const p=checkCommercialStoragePermit(permit,reference,binding,deadline);
+          const p=checkCommercialStorageConfig(permit,reference,binding,deadline);
           const controller=new AbortController();
           const timer=setInterval(()=>{try{if(!active()||Date.now()>=deadline)controller.abort();}catch{controller.abort();}},25);
           try{
