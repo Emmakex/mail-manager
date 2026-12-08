@@ -1,0 +1,36 @@
+# Disabled candidate: substitute independently reviewed UID and IPv4.
+# Storage identity and separate read-only draft socket must be provisioned first.
+[Service]
+Type=exec
+User=mail-pdf-storage
+Group=mail-pdf-storage
+WorkingDirectory=/opt/mail-manager-pdf-storage/current
+ExecStart=/usr/bin/python3 -I -B /opt/mail-manager-pdf-storage/current/ops/commercial-pdf-storage-broker.py @OWNER_UID@
+Environment=MAIL_COMMERCIAL_STORAGE_ENABLED=0
+LoadCredential=permit.json:/run/mail-pdf-storage/permit.json
+LoadCredential=worker.key:/run/mail-pdf-storage/worker.key
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=@REVIEWED_IPV4@/32
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+ReadWritePaths=/var/lib/mail-manager-pdf-storage /var/lib/mail-manager-pdf-attachments
+InaccessiblePaths=/var/lib/mail-manager /var/lib/mail-manager-owner /etc/mail-manager /etc/mail-manager-owner /etc/mail-manager-oauth /etc/mail-crm
+UnsetEnvironment=NODE_OPTIONS HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy MAIL_MANAGER_CONFIG MAIL_MANAGER_OUTBOX MAIL_MANAGER_SEND_ENABLED MAIL_MANAGER_REVIEWED_SEND_ENABLED
+TasksMax=24
+MemoryMax=160M
+RuntimeMaxSec=20s
+KillMode=control-group
