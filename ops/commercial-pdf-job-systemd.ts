@@ -135,7 +135,7 @@ class Platform implements CommercialJobPlatform{
       unitPaths:()=>run('/usr/bin/systemd-analyze',['unit-paths']).split('\n').filter(Boolean),
       stage:code=>console.error('COMMERCIAL_JOB_PREFLIGHT_'+code)
     });
-    if(instances().length||![J+'/active.json',J+'/claims/'+job.reviewId,job.directory,R+'/worker.sock',GATE,U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE].every(absent))throw deny();
+    if(instances().length||![J+'/active.json',J+'/claims/'+job.reviewId,job.directory,R+'/worker.sock',GATE,GATE+'.tmp',U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE].every(absent))throw deny();
     const id=identities();if(id.ownerUid!==job.ownerUid||id.storageUid!==job.storageUid||id.ownerGid!==this.#ownerGid)throw deny();
     // Require a functioning separate draft socket before network activation.
     const ds=lstatSync(R+'/draft.sock');if(!ds.isSocket()||ds.uid!==0||(ds.mode&0o7777)!==0o660)throw deny();
@@ -163,26 +163,26 @@ class Platform implements CommercialJobPlatform{
   async startSocket(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_START_SOCKET');active(job);pin(job);ctl('start',SOCKET);ctl('start',INSTANCE);}
   async verifySocketAndIsolation(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_VERIFY_SOCKET_AND_ISOLATION');
     active(job);pin(job);
-    if(show(SOCKET,'ActiveState')!=='active'||show(SOCKET,'Accept')!=='no'||show(SOCKET,'Service')!==INSTANCE)throw deny();
+    if(show(SOCKET,'ActiveState')!=='active'||show(SOCKET,'Accept')!=='no'||show(SOCKET,'Triggers')!==INSTANCE)throw deny();
     verifyLeaf(job);
     const s=lstatSync(R+'/worker.sock');if(!s.isSocket()||s.uid!==0||s.gid!==this.#ownerGid||(s.mode&0o7777)!==0o660)throw deny();
   }
   async publishReady(job:WorkerJob,ready:string){console.error('COMMERCIAL_JOB_STAGE_PUBLISH_READY');
     active(job);await this.verifySocketAndIsolation(job);
     if(Date.now()>=job.expiresAt)throw deny();
-    const path=job.directory+'/ready.json';if(!absent(path)||!absent(GATE))throw deny();
+    const path=job.directory+'/ready.json';if(!absent(path)||!absent(GATE)||!absent(GATE+'.tmp'))throw deny();
     const identity=verifyLeaf(job),gid=identities().storageGid;
-    create(GATE,JSON.stringify({...identity,reviewId:job.reviewId,expiresAt:job.expiresAt,permitSha256:createHash('sha256').update(job.permitJson).digest('hex')}),0o640,gid);syncDir(R);
+    create(GATE+'.tmp',JSON.stringify({...identity,reviewId:job.reviewId,expiresAt:job.expiresAt,permitSha256:createHash('sha256').update(job.permitJson).digest('hex')}),0o640,gid);renameSync(GATE+'.tmp',GATE);syncDir(R);
     if(Date.now()>=job.expiresAt)throw deny();
     create(path+'.tmp',ready,0o640,this.#ownerGid);renameSync(path+'.tmp',path);syncDir(job.directory);
   }
   async stopSocket(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_STOP_SOCKET');active(job);stop(SOCKET);}
-  async retractReady(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_RETRACT_READY');active(job);removeRegular(GATE,0o640,identities().storageGid);for(const n of ['ready.json','ready.json.tmp'])removeRegular(job.directory+'/'+n,0o640,this.#ownerGid);}
+  async retractReady(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_RETRACT_READY');active(job);for(const path of [GATE,GATE+'.tmp'])removeRegular(path,0o640,identities().storageGid);for(const n of ['ready.json','ready.json.tmp'])removeRegular(job.directory+'/'+n,0o640,this.#ownerGid);}
   async stopInstances(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_STOP_INSTANCES');active(job);for(const unit of instances())stop(unit);stop(SLICE);}
   async assertQuiescent(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_ASSERT_QUIESCENT');
     active(job);
     for(const unit of [SOCKET,SLICE,...instances()])if(!['inactive','failed'].includes(show(unit,'ActiveState')))throw deny();
-    if(!absent(R+'/worker.sock')||!absent(GATE))throw deny();
+    if(!absent(R+'/worker.sock')||!absent(GATE)||!absent(GATE+'.tmp'))throw deny();
   }
   async removeCredentialsAndUnit(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_REMOVE_CREDENTIALS_AND_UNIT');
     active(job);await this.assertQuiescent(job);
