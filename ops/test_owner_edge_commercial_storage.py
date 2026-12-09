@@ -18,3 +18,17 @@ class EdgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):candidate(src,"0"*64)
         for bad in (src.replace("8.8.8.8","127.0.0.1"),src.replace(GET,GET+" /other"),src.replace("    method GET\n","")):
             with self.assertRaises(ValueError):candidate(bad,digest(bad))
+
+    def test_installed_nested_site_preserves_existing_routes(self):
+        src="mail-mcp.kairoseth.com {\n"+ "".join("    "+line+"\n" for line in fixture().splitlines())+"}\n"
+        src=src.replace(POST,POST+" /owner/approve")
+        out=candidate(src,digest(src))
+        expected=src.replace(GET,GET+" /owner/pdf-storage-start /owner/pdf-storage-review").replace(POST+" /owner/approve",POST+" /owner/approve /owner/pdf-storage-login /owner/pdf-storage-start /owner/pdf-storage-approve /owner/pdf-storage-reject")
+        self.assertEqual(out,expected)
+        self.assertEqual(len(out.splitlines()),len(src.splitlines()))
+    def test_tabs_and_invalid_block(self):
+        src=fixture().replace("    ","\t")
+        out=candidate(src,digest(src))
+        self.assertIn("\tpath /owner/review /owner/logout /owner/pdf-storage-start",out)
+        for bad in (src.replace("\tmethod GET","\t\tmethod GET"),src.replace("\tmethod GET","\tmethod GET\n\tpath /unexpected"),src.replace("\tmethod GET","\tmethod POST"),src.replace("\tmethod GET","\tremote_ip 8.8.8.8/32")):
+            with self.assertRaises(ValueError):candidate(bad,digest(bad))
