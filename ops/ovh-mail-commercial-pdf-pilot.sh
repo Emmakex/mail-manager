@@ -69,6 +69,20 @@ test "$(systemctl show "$TIMER.timer" -p LoadState --value)" = not-found
 test "$(systemctl show "$TIMER.service" -p LoadState --value)" = not-found
 test "$(systemctl show "$GATE" -p WorkingDirectory --value)" = "$GBASE"
 test "$(systemctl show "$OWNER" -p WorkingDirectory --value)" = "$OBASE"
+# Preserve the explicitly installed stable reference-only capability.
+STABLE=/opt/mail-manager-oauth/reference-inspection-stable
+STABLE_DROP=/etc/systemd/system/$GATE.d/95-pdf-reference-inspection.conf
+test -d "$STABLE" && test ! -L "$STABLE"
+test "$(stat -c '%U:%G:%a' "$STABLE")" = root:root:700
+test -f "$STABLE_DROP" && test ! -L "$STABLE_DROP"
+printf '[Service]\nEnvironment=MAIL_OAUTH_PDF_REFERENCE=1\n' > "$WORK/stable.conf"
+cmp "$WORK/stable.conf" "$STABLE_DROP"
+cmp "$WORK/stable.conf" "$STABLE/expected.conf"
+test "$(cat "$STABLE/commit")" = 09eebb9914e9c86f4c09f2d46bc7e994e194b805
+"${GIT[@]}" show 09eebb9914e9c86f4c09f2d46bc7e994e194b805:src/pdf-reference-tool.ts > "$WORK/stable.ts"
+cmp "$WORK/stable.ts" "$GBASE/src/pdf-reference-tool.ts"
+cmp "$WORK/stable.ts" "$STABLE/candidate.ts"
+echo COMMERCIAL_STABLE_REFERENCE_BASELINE_OK
 for s in "$GATE" "$OWNER";do
   test "$(systemctl show "$s" -p ProtectSystem --value)" = strict
   test "$(systemctl show "$s" -p NoNewPrivileges --value)" = yes
@@ -78,7 +92,7 @@ test "$GU" != "$OU";test "$GU" -gt 0;test "$OU" -gt 0
 python3 - "$(systemctl show "$GATE" -p MainPID --value)" "$(systemctl show "$OWNER" -p MainPID --value)" <<'PY'
 import os,sys
 for pid,root,args,flags in [
-(sys.argv[1],"/opt/mail-manager-oauth/current",["src/oauth-gateway.ts","/etc/mail-manager-oauth/private","/etc/mail-manager-oauth/issuer-ca.crt"],["MAIL_OAUTH_READS","MAIL_OAUTH_LEDGER_READS","MAIL_OAUTH_PREPARE"]),
+(sys.argv[1],"/opt/mail-manager-oauth/current",["src/oauth-gateway.ts","/etc/mail-manager-oauth/private","/etc/mail-manager-oauth/issuer-ca.crt"],["MAIL_OAUTH_READS","MAIL_OAUTH_LEDGER_READS","MAIL_OAUTH_PREPARE","MAIL_OAUTH_PDF_REFERENCE","MAIL_OAUTH_PDF_RECEIPTS"]),
 (sys.argv[2],"/opt/mail-manager-owner/current",["src/owner-review-worker.ts"],["MAIL_OWNER_APPROVAL_ENABLED","MAIL_OWNER_EDGE_SOURCE_REQUIRED"])]:
     assert pid.isdecimal() and int(pid)>0
     base="/proc/"+pid
@@ -154,6 +168,8 @@ install -d -m 0700 "$REL/expected"
 cp -p "$SITE" "$REL/expected/original.caddy"
 cp "$WORK/candidate.caddy" "$REL/expected/candidate.caddy"
 cp "$WORK/metadata.json" "$REL/expected/metadata.json"
+cp "$WORK/stable.conf" "$REL/expected/stable.conf"
+cp "$WORK/stable.ts" "$REL/expected/stable.ts"
 # The generator uses only independently established metadata, no provider reference.
  /usr/bin/node "$REL/ops/commercial-pdf-synthetic-policy.ts" "$FILENAME" "$SIZE" "$HASH" "$HOST" "$ADDRESS" > "$WORK/policy.json"
 python3 - "$WORK/policy.json" "$RUN" <<'PY'
@@ -171,6 +187,7 @@ WorkingDirectory=/opt/mail-manager-pdf-storage/current
 ExecStart=
 ExecStart=/usr/bin/node /opt/mail-manager-pdf-storage/current/src/oauth-gateway.ts /etc/mail-manager-oauth/private /etc/mail-manager-oauth/issuer-ca.crt
 Environment=MAIL_OAUTH_COMMERCIAL_PDF=1
+Environment=MAIL_OAUTH_PDF_REFERENCE=1
 InaccessiblePaths=/run/mail-pdf-storage/owner /var/lib/mail-manager-pdf-storage /var/lib/mail-manager-pdf-attachments
 Restart=no
 CONF
@@ -238,6 +255,16 @@ for i in {1..30};do
 done
 test "$OK" = 1
 cmp "$REL/expected/metadata.json" "$REL/expected/after.json"
+cmp "$REL/expected/stable.conf" "/etc/systemd/system/$GATE.d/95-pdf-reference-inspection.conf"
+cmp "$REL/expected/stable.ts" /opt/mail-manager-oauth/current/src/pdf-reference-tool.ts
+python3 - "$(systemctl show "$GATE" -p MainPID --value)" <<'PY'
+import os,sys
+env=dict(x.split(b"=",1) for x in open("/proc/"+sys.argv[1]+"/environ","rb").read().split(b"\0") if b"=" in x)
+assert env.get(b"MAIL_OAUTH_PDF_REFERENCE")==b"1"
+assert env.get(b"MAIL_OAUTH_PDF_RECEIPTS")==b"1"
+assert all(env.get(k,b"0")==b"0" for k in (b"MAIL_OAUTH_COMMERCIAL_PDF",b"MAIL_OAUTH_PDF_PILOT",b"MAIL_MANAGER_SEND_ENABLED",b"MAIL_MANAGER_REVIEWED_SEND_ENABLED"))
+print("COMMERCIAL_STABLE_REFERENCE_RESTORED")
+PY
 cmp "$SITE" "$REL/expected/original.caddy"
 for u in "$GATE" "$OWNER" mail-owner-draft.socket mail-owner-approval.socket mail-owner-caddy-bridge.socket mail-manager-caddy-bridge.socket mail-manager-remote.service mail-manager-ledger-wal.service mail-crm-status.timer mail-crm-prepare.socket;do systemctl is-active --quiet "$u";done
 # Synthetic packages and credential state are intentionally destroyed.
@@ -290,6 +317,7 @@ print("STORAGE_REVIEW_ID="+b["reviewId"])
 PY
 SUCCESS=1
 echo COMMERCIAL_PDF_SYNTHETIC_PILOT_READY
+echo REFERENCE_INSPECTION_PRESERVED
 echo OWNER_BROWSER_APPROVAL_REQUIRED
 echo NO_PDF_TRANSFER_YET
 echo NO_EMAIL_SENT
