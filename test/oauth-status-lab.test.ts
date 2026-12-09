@@ -99,3 +99,23 @@ test('digest tool is opt-in and forwards only permitted reference fields; revoke
     enabled=false;assert.equal((await invoke(args)).status,401);assert.equal(calls,1);
   }finally{server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
 });
+
+test('commercial capture requires preparation authorization and is exclusive with offer mode',async()=>{
+  const writable={...valid,scope:'mail:read mail:prepare'};
+  let captures=0;
+  const policy=createResourcePolicy(config,async token=>token==='write'?writable:valid,()=>now,true);
+  const prepare=async()=>{throw Error('not called');};
+  const capture={capture:()=>{captures++;return {reviewId:'a'.repeat(64),referenceHost:'files.example.com',referenceCommitment:'b'.repeat(64),expiresAt:now+60000,destinationPending:true as const,bytesRetrieved:false as const,attachmentStored:false as const,approvalCreated:false as const,sent:false as const,provenanceVerified:false as const};}};
+  assert.throws(()=>makeStatusLab(policy,undefined,undefined,undefined,false,undefined,undefined,undefined,undefined,undefined,capture));
+  assert.throws(()=>makeStatusLab(policy,undefined,undefined,prepare,false,undefined,undefined,undefined,undefined,{offer:()=>{throw Error('not called');}},capture));
+  const server=makeStatusLab(policy,undefined,undefined,prepare,false,undefined,undefined,undefined,undefined,undefined,capture).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/mcp/mail-manager';
+  const call=(token:string,method:string,params:unknown)=>fetch(url,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+  const args={name:'mail_capture_commercial_pdf',arguments:{draftId:'12345678-1234-4234-8234-123456789abc',draftDigest:'c'.repeat(64),pdf:{download_url:'https://files.example.com/fixture.pdf?sig=PRIVATE_SECRET',file_id:'PRIVATE_ID',mime_type:'application/pdf',file_name:'fixture.pdf'}}};
+  try{
+    const list=await (await call('write','tools/list',{})).text();assert.match(list,/mail_capture_commercial_pdf/);assert.doesNotMatch(list,/mail_prepare_commercial_pdf|mail_send_approved/);
+    const denied=await (await call('read','tools/call',args)).text();assert.match(denied,/insufficient_scope|Additional OAuth/);assert.equal(captures,0);
+    const result=await (await call('write','tools/call',args)).text();assert.match(result,/destinationPending/);assert.match(result,/files.example.com/);assert.doesNotMatch(result,/PRIVATE_SECRET|PRIVATE_ID/);assert.equal(captures,1);
+  }finally{server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
+});

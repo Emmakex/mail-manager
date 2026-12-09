@@ -11,7 +11,7 @@ import {createResourcePolicy} from './oauth-resource.ts';
 import {createIntrospector} from './oauth-introspection.ts';
 import {makeStatusLab} from './oauth-status-lab.ts';
 import {createPdfReceiptReader} from './pdf-pilot-receipts.ts';
-import {createPdfCommercialIntakeClient} from './commercial-pdf-intake-socket.ts';
+import {createPdfCommercialIntakeClient,createPdfCommercialCaptureClient} from './commercial-pdf-intake-socket.ts';
 import {createPdfPilotIntakeClient} from './pdf-pilot-intake-socket.ts';
 import {createMailboxReadClient} from './mailbox-read-client.ts';
 import {createLedgerReadClient} from './ledger-read-client.ts';
@@ -101,8 +101,11 @@ export async function startMailGateway(dir:string,caPath:string,port=18082,prepa
   const commercialFlag=process.env.MAIL_OAUTH_COMMERCIAL_PDF??'0';
   if(commercialFlag!=='0'&&commercialFlag!=='1'||commercialFlag==='1'&&(!prepare||pilot))throw Error('invalid commercial PDF mode');
   const commercialPdf=commercialFlag==='1'?createPdfCommercialIntakeClient():undefined;
+  const captureFlag=process.env.MAIL_OAUTH_COMMERCIAL_CAPTURE??'0';
+  if(captureFlag!=='0'&&captureFlag!=='1'||captureFlag==='1'&&(!prepare||pilot||commercialPdf))throw Error('invalid commercial capture mode');
+  const commercialCapture=captureFlag==='1'?createPdfCommercialCaptureClient():undefined;
   const referenceOnly=process.env.MAIL_OAUTH_PDF_REFERENCE==='1'||!!pilot;
-  const inner=makeStatusLab(policy,reads,ledger,prepare,referenceOnly,undefined,undefined,pilot,pdfReceipt,commercialPdf),innerPort=await bind(inner,0);
+  const inner=makeStatusLab(policy,reads,ledger,prepare,referenceOnly,undefined,undefined,pilot,pdfReceipt,commercialPdf,commercialCapture),innerPort=await bind(inner,0);
   const trace=makeConnectionTrace(process.env.MAIL_OAUTH_TRACE==='1');
   let active=0;
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:16384},(req,res)=>{

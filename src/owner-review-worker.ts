@@ -3,10 +3,11 @@
 import {fstatSync,readFileSync} from 'node:fs';
 import {syntheticCommercialReader,syntheticCommercialDraft} from './commercial-pdf-synthetic-draft.ts';
 import {CommercialPdfConsent} from './commercial-pdf-consent.ts';
+import {CommercialPdfCapturedFlow,parseCommercialPdfCapturePolicy} from './commercial-pdf-captured-flow.ts';
 import {CommercialPdfDynamicFlow} from './commercial-pdf-dynamic-flow.ts';
 import {CommercialPdfStorageFlow} from './commercial-pdf-storage-flow.ts';
 import {makeCommercialPdfIntake} from './commercial-pdf-intake.ts';
-import {makePdfCommercialIntakeSocket,COMMERCIAL_OWNER_SOCKET} from './commercial-pdf-intake-socket.ts';
+import {makePdfCommercialIntakeSocket,makePdfCommercialCaptureSocket,COMMERCIAL_OWNER_SOCKET} from './commercial-pdf-intake-socket.ts';
 import {dispatchCommercialStorageUnix} from './commercial-pdf-storage-channel.ts';
 import {parseCommercialStorageConfig} from './commercial-pdf-storage-permit.ts';
 import {DatabaseSync} from 'node:sqlite';
@@ -96,12 +97,17 @@ function main(){
     if(storageFlag!=='0'&&storageFlag!=='1'||storageFlag==='1'&&(pilot||edge!=='1'))throw Error('Separate storage mode required');
     const syntheticFlag=process.env.MAIL_OWNER_COMMERCIAL_SYNTHETIC??'0';
     if(syntheticFlag!=='0'&&syntheticFlag!=='1'||syntheticFlag==='1'&&storageFlag!=='1')throw Error('Invalid synthetic mode');
+    const captureFlag=process.env.MAIL_OWNER_COMMERCIAL_CAPTURE??'0';
+    // Capture-only integration is synthetic and cannot activate storage.
+    if(captureFlag!=='0'&&captureFlag!=='1'||captureFlag==='1'&&(storageFlag!=='1'||syntheticFlag!=='1'))throw Error('Separate synthetic capture mode required');
+    let capturedFlow:CommercialPdfCapturedFlow|undefined;
     let syntheticDb:DatabaseSync|undefined;
     let flow:CommercialPdfStorageFlow|CommercialPdfDynamicFlow|undefined,storageIntake:ReturnType<typeof makePdfCommercialIntakeSocket>|undefined;
     if(storageFlag==='1'){
       const parent=lstatSync('/run/mail-pdf-storage'),priv=lstatSync('/run/mail-pdf-storage/owner');
       if(!parent.isDirectory()||parent.uid!==0||(parent.mode&0o7777)!==0o755||!priv.isDirectory()||priv.uid!==uid||(priv.mode&0o7777)!==0o700)throw Error('Unsafe storage intake state');
-      socket('/run/mail-pdf-storage/worker.sock');
+      if(captureFlag==='0')socket('/run/mail-pdf-storage/worker.sock');
+      else{try{lstatSync('/run/mail-pdf-storage/worker.sock');throw Error('Capture requires absent worker socket');}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
       function credential(name:string,max:number){
         const fd=openSync(join(creds!,name),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
         try{
@@ -111,8 +117,8 @@ function main(){
         }finally{closeSync(fd);}
       }
       const bytes=credential('storage-permit.json',4096);
-      let config:ReturnType<typeof parseCommercialStorageConfig>;
-      try{config=parseCommercialStorageConfig(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));}finally{bytes.fill(0);}
+      let config:ReturnType<typeof parseCommercialStorageConfig>|ReturnType<typeof parseCommercialPdfCapturePolicy>;
+      try{const raw=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));config=captureFlag==='1'?parseCommercialPdfCapturePolicy(raw,Date.now()):parseCommercialStorageConfig(raw);}finally{bytes.fill(0);}
       if(syntheticFlag==='1'){
         const fixture=syntheticCommercialDraft();
         if(config.binding.draftId!==fixture.id||config.binding.draftDigest!==fixture.digest)throw Error('Synthetic binding mismatch');
@@ -132,7 +138,23 @@ function main(){
       };
       try{
         const consent=new CommercialPdfConsent(syntheticDb??db,sessions,syntheticFlag==='1'?syntheticCommercialReader():createOwnerDraftClient());
-        if(config.purpose==='commercial-pdf-storage-policy-v1'){
+        if(config.purpose==='commercial-pdf-capture-v1'){
+          const captured=new CommercialPdfCapturedFlow(config,consent,sessions,key,async()=>{throw Error('Capture-only mode');},burn);
+          capturedFlow=captured;
+          storageIntake=makePdfCommercialCaptureSocket({capture(raw){
+            try{
+              const receipt=captured.capture(raw);
+              // Redacted receipt only, root-readable via the existing private
+              // owner directory. No signed URL or file identifier on disk.
+              const file='/run/mail-pdf-storage/owner/'+receipt.reviewId+'.capture.json';
+              const fd=openSync(file,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);
+              try{writeSync(fd,JSON.stringify(receipt)+'\n');fsyncSync(fd);}finally{closeSync(fd);}
+              const dir=openSync('/run/mail-pdf-storage/owner',constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
+              try{fsyncSync(dir);}finally{closeSync(dir);}
+              return receipt;
+            }catch{captured.close();throw Error('Capture not confirmed');}
+          }});
+        }else if(config.purpose==='commercial-pdf-storage-policy-v1'){
           const dynamic=new CommercialPdfDynamicFlow(config,consent,sessions,key,dispatchCommercialStorageUnix,burn,Date.now,code=>console.error('COMMERCIAL_PDF_INTAKE_'+code));
           flow=dynamic;storageIntake=makePdfCommercialIntakeSocket(dynamic);
         }else{
@@ -144,7 +166,7 @@ function main(){
     stage='HTTP_SETUP';
     const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined,edge==='1',undefined,pilot,undefined,flow);
     let stopped=false;
-    const stop=()=>{if(stopped)return;stopped=true;pilot?.close();intake?.close();flow?.close();storageIntake?.close();server.close(()=>{syntheticDb?.close();db.close();});server.closeAllConnections();};
+    const stop=()=>{if(stopped)return;stopped=true;pilot?.close();intake?.close();flow?.close();capturedFlow?.close();storageIntake?.close();server.close(()=>{syntheticDb?.close();db.close();});server.closeAllConnections();};
     server.once('error',()=>{console.error('MAIL_OWNER_WEB_FAILED_STAGE=LISTEN');process.exitCode=1;stop();});
     for(const sig of ['SIGINT','SIGTERM'] as const)process.once(sig,stop);
     stage='LISTEN';

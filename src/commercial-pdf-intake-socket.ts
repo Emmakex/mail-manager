@@ -5,12 +5,14 @@ import {createServer,createConnection,type Socket} from 'node:net';
 import {lstatSync} from 'node:fs';
 import * as z from 'zod/v4';
 import {commercialPdfOfferInput as input,commercialPdfOfferReceipt as receipt,type CommercialPdfIntake,type CommercialPdfOfferReceipt} from './commercial-pdf-intake-tool.ts';
+import {commercialPdfCaptureReceipt,type CommercialPdfCaptureReceipt} from './commercial-pdf-captured-flow.ts';
+import type {CommercialPdfCaptureIntake} from './commercial-pdf-capture-tool.ts';
 export const COMMERCIAL_INTAKE_SOCKET='/run/mail-pdf-storage/gateway.sock';
 export const COMMERCIAL_OWNER_SOCKET='/run/mail-pdf-storage/owner/intake.sock';
 const LIMIT=16384,RECEIPT=4096;
 const deny=()=>Error('Commercial PDF intake unavailable; do not retry.');
 
-const envelope=z.strictObject({ok:z.literal(true),result:receipt});
+
 function encode(value:unknown,limit:number){
   const body=Buffer.from(JSON.stringify(value));
   if(!body.length||body.length>limit)throw deny();
@@ -22,7 +24,7 @@ function decode(raw:Buffer,limit:number){
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw.subarray(4)));
 }
 // Internal 0600 socket inside owner-only 0700 directory. External relay enforces SO_PEERCRED.
-export function makePdfCommercialIntakeSocket(intake:CommercialPdfIntake){
+function makeIntakeSocket<T>(offer:(raw:unknown)=>T|Promise<T>,schema:z.ZodType<T>){
   const sockets=new Set<Socket>();let busy=false;
   const server=createServer({allowHalfOpen:true},conn=>{
     if(busy||sockets.size>=4){conn.destroy();return;}
@@ -43,7 +45,7 @@ export function makePdfCommercialIntakeSocket(intake:CommercialPdfIntake){
           bytes=Buffer.concat(chunks,total);
           const request=input.parse(decode(bytes,LIMIT));
           if(conn.destroyed)throw deny();
-          const result=receipt.parse(await intake.offer(request));
+          const result=schema.parse(await offer(request));
           if(!conn.destroyed)conn.end(encode({ok:true,result},RECEIPT));
         }catch{if(!conn.destroyed)conn.end(encode({ok:false,error:'Commercial PDF intake unavailable; do not retry.'},RECEIPT));}
         finally{bytes?.fill(0);}
@@ -52,13 +54,14 @@ export function makePdfCommercialIntakeSocket(intake:CommercialPdfIntake){
   });
   return {server,close:()=>{for(const socket of sockets)socket.destroy();server.close();}};
 }
-export function createPdfCommercialIntakeClient():{offer:(raw:unknown)=>Promise<CommercialPdfOfferReceipt>}{
+function createIntakeClient<T>(schema:z.ZodType<T>):{offer:(raw:unknown)=>Promise<T>}{
+  const envelope=z.strictObject({ok:z.literal(true),result:schema});
   return {async offer(raw){
     try{
       const path=COMMERCIAL_INTAKE_SOCKET,meta=lstatSync(path),parent=lstatSync('/run/mail-pdf-storage');
       if(!parent.isDirectory()||parent.uid!==0||(parent.mode&0o777)!==0o755||!meta.isSocket()||meta.uid!==0||(meta.mode&0o777)!==0o660||!process.getgroups?.().includes(meta.gid))throw deny();
       const request=encode(input.parse(raw),LIMIT);
-      return await new Promise<z.infer<typeof receipt>>((resolve,reject)=>{
+      return await new Promise<T>((resolve,reject)=>{
         const conn=createConnection({path,allowHalfOpen:true});
         const chunks:Buffer[]=[];let size=0,done=false;
         const finish=()=>{done=true;clearTimeout(timer);conn.destroy();request.fill(0);for(const b of chunks)b.fill(0);};
@@ -79,3 +82,8 @@ export function createPdfCommercialIntakeClient():{offer:(raw:unknown)=>Promise<
     }catch{throw deny();}
   }};
 }
+
+export function makePdfCommercialIntakeSocket(intake:CommercialPdfIntake){return makeIntakeSocket(raw=>intake.offer(raw),receipt);}
+export function createPdfCommercialIntakeClient():{offer:(raw:unknown)=>Promise<CommercialPdfOfferReceipt>}{return createIntakeClient(receipt);}
+export function makePdfCommercialCaptureSocket(intake:CommercialPdfCaptureIntake){return makeIntakeSocket(raw=>intake.capture(raw),commercialPdfCaptureReceipt);}
+export function createPdfCommercialCaptureClient():{capture:(raw:unknown)=>Promise<CommercialPdfCaptureReceipt>}{const client=createIntakeClient(commercialPdfCaptureReceipt);return {capture:raw=>client.offer(raw)};}
