@@ -94,6 +94,8 @@ jobs:
       - name: Commercial PDF isolated storage and rollback
         timeout-minutes: 2
         run: bash ops/ci-commercial-pdf-isolated.sh --synthetic-only "$(git rev-parse HEAD)"
+      - name: Commercial reference inspection installer syntax
+        run: bash -n ops/ovh-mail-commercial-reference-inspection.sh
       - name: Commercial PDF pilot installer syntax
         run: bash -n ops/ovh-mail-commercial-pdf-pilot.sh
       - name: Commercial PDF executable syntax checks
