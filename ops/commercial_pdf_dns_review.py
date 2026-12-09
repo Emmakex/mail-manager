@@ -42,13 +42,13 @@ def main(args):
             raise ValueError("DNS_SNAPSHOT_REJECTED")
         values = validate(host, snapshot["addresses"])
         if address == "review":
-            with open("/dev/tty", "r+", buffering=1) as tty:
+            with open("/dev/tty", "w", buffering=1) as tty, open("/dev/tty", "r") as answer:
                 tty.write("=== DESTINO HTTPS: "+host+" ===\n")
                 for value in values:
                     tty.write(value+"\n")
                 tty.write("Introduce una de estas IPv4: ")
                 tty.flush()
-                address = tty.readline().strip()
+                address = answer.readline().strip()
         print(choose(host, snapshot, address))
     else:
         raise ValueError("DNS_REVIEW_ARGUMENTS_REJECTED")
