@@ -8,7 +8,8 @@ import {renderCommercialPdfWorkerJob} from '../src/commercial-pdf-worker-job.ts'
 import {parseCommercialPdfCapturePolicy,commercialPdfCaptureReceipt} from '../src/commercial-pdf-captured-flow.ts';
 import {validateCommercialPdfReady} from '../src/commercial-pdf-private-handoff.ts';
 import {syntheticCommercialDraft} from '../src/commercial-pdf-synthetic-draft.ts';
-import {issueReviewedCommercialPermit} from '../src/commercial-pdf-destination-review.ts';
+import {Resolver} from 'node:dns/promises';
+import {commercialDestinationHost,planCommercialDestination,issueReviewedCommercialPermit} from '../src/commercial-pdf-destination-review.ts';
 import * as z from 'zod/v4';
 const R='/run/mail-pdf-storage',J=R+'/jobs',U='/run/systemd/system',RT='/opt/mail-manager-pdf-storage/current';
 const SLICE='mailpdfjob.slice',TIMER='mail-commercial-pdf-job-expiry',SOCKET='mail-commercial-pdf-storage.socket',SERVICE='mail-commercial-pdf-storage@.service';
@@ -166,11 +167,34 @@ async function cleanup(reviewId:string){
   await p.removeCredentialsAndUnit(job);await p.disarmExpiry(job);
   console.log('COMMERCIAL_JOB_CLEANUP_OK');
 }
+async function reviewDestination(policy:unknown,capture:unknown,host:string){
+  const hosts=[host],target=commercialDestinationHost(policy,capture,hosts,Date.now());
+  const resolver=new Resolver({timeout:2000,tries:1});
+  let addresses:string[];
+  try{addresses=[...new Set(await resolver.resolve4(target))];}finally{resolver.cancel();}
+  const snapshot={host:target,addresses,resolvedAt:Date.now()};
+  const plan=planCommercialDestination(policy,capture,hosts,snapshot,Date.now());
+  const fd=openSync('/dev/tty',constants.O_RDWR|constants.O_NOCTTY);
+  const ask=(prompt:string)=>{
+    writeFileSync(fd,prompt);
+    const line:number[]=[];const b=Buffer.alloc(1);
+    while(line.length<256){if(readSync(fd,b,0,1,null)!==1)throw deny();if(b[0]===10)return Buffer.from(line).toString('utf8').trim();line.push(b[0]);}
+    throw deny();
+  };
+  try{
+    const address=ask('Exact destination: '+target+'\nReview: '+plan.binding.reviewId+'\nSHA-256: '+plan.binding.attachment.sha256+'\nDNS: '+plan.addresses.join(', ')+'\nSelect one IPv4: ');
+    if(!plan.addresses.includes(address))throw deny();
+    const confirmation=ask('Type AUTHORIZE EXACT PDF DESTINATION to provision worker: ');
+    if(confirmation!=='AUTHORIZE EXACT PDF DESTINATION')throw deny();
+    return {hosts,snapshot,selection:{purpose:'commercial-pdf-destination-selection-v1',planDigest:plan.planDigest,address,expiresAt:parseCommercialPdfCapturePolicy(policy,Date.now()).expiresAt}};
+  }finally{closeSync(fd);}
+}
 async function main(){
   rootBase();
   const [action,id]=process.argv.slice(2);
   if(process.argv.length===4&&(action==='expire'||action==='close')){await cleanup(hex.parse(id));return;}
-  if(process.argv.length!==3||action!=='activate')throw deny();
+  if(!(process.argv.length===3&&action==='activate')&&!(process.argv.length===4&&action==='review'))throw deny();
+  if(show('mail-commercial-capture-pilot-rollback.timer','ActiveState')!=='active')throw deny();
   const ids=identities(),now=Date.now();
   const policy=parseCommercialPdfCapturePolicy(json(R+'/capture-policy.json'),now);
   const fixture=syntheticCommercialDraft();if(policy.binding.draftId!==fixture.id||policy.binding.draftDigest!==fixture.digest)throw deny();
@@ -178,8 +202,8 @@ async function main(){
   const capture=commercialPdfCaptureReceipt.parse(json(R+'/owner/'+policy.binding.reviewId+'.capture.json',4096,ids.ownerUid,ids.ownerGid));
   // Root-only operator decision file. Its contents must come from an
   // independently reviewed fresh DNS snapshot, not an MCP/browser request.
-  const input=inputSchema.parse(json(R+'/destination-decision.json',16384));
-  const permit=issueReviewedCommercialPermit(policy,capture,input.hosts,input.snapshot,input.selection,now);
+  const input=action==='review'?await reviewDestination(policy,capture,id):inputSchema.parse(json(R+'/destination-decision.json',16384));
+  const permit=issueReviewedCommercialPermit(policy,capture,input.hosts,input.snapshot,input.selection,Date.now());
   validateCommercialPdfReady({purpose:'commercial-pdf-worker-ready-v1',permit,ownerUid:ids.ownerUid,storageUid:ids.storageUid},policy,capture,ids.ownerUid,ids.storageUid,now);
   const lifecycle=new CommercialJobLifecycle(new Platform(ids.ownerGid));
   const ready=await lifecycle.activate(permit,ids.ownerUid,ids.storageUid);

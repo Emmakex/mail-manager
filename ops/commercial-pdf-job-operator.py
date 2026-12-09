@@ -7,7 +7,7 @@ def main():
     args=sys.argv[1:]
     if os.getuid()!=0 or os.environ.get("MAIL_COMMERCIAL_JOB_OPERATOR")!="1" or Path(__file__).resolve().parent!=ROOT/"ops":
         raise ValueError("operator")
-    if args!=["activate"] and not (len(args)==2 and args[0] in ("close","expire") and re.fullmatch(r"[a-f0-9]{64}",args[1])):
+    if args!=["activate"] and not (len(args)==2 and ((args[0] in ("close","expire") and re.fullmatch(r"[a-f0-9]{64}",args[1])) or (args[0]=="review" and re.fullmatch(r"[a-z0-9.-]{1,253}",args[1])))):
         raise ValueError("arguments")
     os.umask(0o077)
     fd=os.open("/run/lock/mail-commercial-pdf-pilot.lock",os.O_CREAT|os.O_NOFOLLOW|os.O_RDWR,0o600)
