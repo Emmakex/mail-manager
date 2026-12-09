@@ -91,6 +91,9 @@ jobs:
         run: python3 -m unittest discover -s ops -p 'test_commercial_pdf_storage_lock.py' && python3 -m py_compile ops/commercial-pdf-storage-cleanup.py
       - name: Commercial PDF restricted edge candidate tests
         run: PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_commercial_storage.py'
+      - name: Commercial PDF isolated storage and rollback
+        timeout-minutes: 2
+        run: bash ops/ci-commercial-pdf-isolated.sh --synthetic-only "$(git rev-parse HEAD)"
       - name: Commercial PDF executable syntax checks
         run: python3 -m py_compile ops/commercial-pdf-storage-broker.py && node --check ops/commercial-pdf-storage-worker.ts
       - name: Commercial PDF private broker peer and receipt tests
