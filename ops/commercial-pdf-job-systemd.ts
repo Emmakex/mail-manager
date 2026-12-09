@@ -3,6 +3,7 @@
 // Invoke only under the fixed operator lock; no arbitrary commands/paths.
 import {execFileSync} from 'node:child_process';
 import {constants,openSync,closeSync,readSync,writeFileSync,fstatSync,fsyncSync,lstatSync,mkdirSync,unlinkSync,rmdirSync,renameSync,readdirSync} from 'node:fs';
+import {assertCommercialJobUnitsIdle} from '../src/commercial-pdf-systemd-preflight.ts';
 import {CommercialJobLifecycle,type CommercialJobPlatform,type WorkerJob} from '../src/commercial-pdf-job-lifecycle.ts';
 import {renderCommercialPdfWorkerJob} from '../src/commercial-pdf-worker-job.ts';
 import {parseCommercialPdfCapturePolicy,commercialPdfCaptureReceipt} from '../src/commercial-pdf-captured-flow.ts';
@@ -66,7 +67,9 @@ function serviceText(job:WorkerJob){
   return job.candidateUnit.replace('Environment=MAIL_COMMERCIAL_STORAGE_ENABLED=0','Environment=MAIL_COMMERCIAL_STORAGE_ENABLED=1').replace('[Service]\n','[Service]\nSlice='+SLICE+'\n');
 }
 function pin(job:WorkerJob){
+  console.error('COMMERCIAL_JOB_CHECK_PIN_FILES');
   exactFile(U+'/'+SLICE,sliceText(job));exactFile(U+'/'+SERVICE,serviceText(job));exactFile(U+'/'+SOCKET,socketTemplate);
+  console.error('COMMERCIAL_JOB_CHECK_SLICE_PROPERTIES');
   if(show(SLICE,'ActiveState')!=='active'||show(SLICE,'ControlGroup')!=='/'+SLICE||
      show(SLICE,'IPAddressAllow')!==job.networkAddress)throw deny();
   const blocked=show(SLICE,'IPAddressDeny').split(/\s+/).sort().join(' ');
@@ -75,6 +78,7 @@ function pin(job:WorkerJob){
   // slice; an unsupported systemd/kernel or absent bpftool fails closed.
   const path='/sys/fs/cgroup/'+SLICE;
   if(!lstatSync(path).isDirectory())throw deny();
+  console.error('COMMERCIAL_JOB_CHECK_BPF_ATTACHMENTS');
   const raw:unknown=JSON.parse(run('/usr/sbin/bpftool',['-j','cgroup','show',path,'effective']));
   if(!Array.isArray(raw))throw deny();
   const types=new Set(raw.map(x=>x?.attach_type));
@@ -92,55 +96,60 @@ function active(job:WorkerJob){
 class Platform implements CommercialJobPlatform{
   readonly #ownerGid:number;
   constructor(gid:number){this.#ownerGid=gid;}
-  async assertIdle(job:WorkerJob){
+  async assertIdle(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_ASSERT_IDLE');
     rootBase();
-    for(const unit of [SOCKET,SERVICE,SLICE,TIMER+'.timer',TIMER+'.service','mail-commercial-pdf-pilot-rollback.timer'])
-      if(show(unit,'LoadState')!=='not-found')throw deny();
+    assertCommercialJobUnitsIdle({
+      unitFiles:unit=>ctl('list-unit-files','--no-legend','--no-pager',unit),
+      property:show,
+      exists:path=>!absent(path),
+      unitPaths:()=>run('/usr/bin/systemd-analyze',['unit-paths']).split('\n').filter(Boolean)
+    });
     if(instances().length||![J+'/active.json',J+'/claims/'+job.reviewId,job.directory,R+'/worker.sock',U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE].every(absent))throw deny();
     const id=identities();if(id.ownerUid!==job.ownerUid||id.storageUid!==job.storageUid||id.ownerGid!==this.#ownerGid)throw deny();
     // Require a functioning separate draft socket before network activation.
     const ds=lstatSync(R+'/draft.sock');if(!ds.isSocket()||ds.uid!==0||(ds.mode&0o7777)!==0o660)throw deny();
   }
-  async claim(job:WorkerJob){
+  async claim(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_CLAIM');
     create(J+'/claims/'+job.reviewId,'consumed\n');syncDir(J+'/claims');
     create(J+'/active.json',JSON.stringify({reviewId:job.reviewId,permit:JSON.parse(job.permitJson),ownerUid:job.ownerUid,storageUid:job.storageUid}));syncDir(J);
   }
-  async armExpiry(job:WorkerJob){
+  async armExpiry(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_ARM_EXPIRY');
     active(job);
     const ms=job.expiresAt-Date.now();if(ms<=0||ms>900000)throw deny();
     run('/usr/bin/systemd-run',['--collect','--unit='+TIMER,'--on-active='+ms+'ms','--timer-property=AccuracySec=1s','--property=WorkingDirectory='+RT,'--property=UMask=0077','--property=TimeoutStartSec=90s','--setenv=MAIL_COMMERCIAL_JOB_OPERATOR=1','/usr/bin/python3','-I','-B',RT+'/ops/commercial-pdf-job-operator.py','expire',job.reviewId]);
     if(show(TIMER+'.timer','ActiveState')!=='active')throw deny();
   }
-  async stage(job:WorkerJob){
+  async stage(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_STAGE');
     active(job);mkdirSync(job.directory,{mode:0o750});fs.chownSync(job.directory,0,this.#ownerGid);fs.chmodSync(job.directory,0o750);
     create(job.permitPath,job.permitJson);
     const key=read(R+'/worker.key',32);try{if(key.length!==32)throw deny();create(job.keyPath,key);}finally{key.fill(0);}
     create(U+'/'+SERVICE,serviceText(job),0o644);create(U+'/'+SOCKET,socketTemplate,0o644);create(U+'/'+SLICE,sliceText(job),0o644);
     syncDir(job.directory);syncDir(U);
+    console.error('COMMERCIAL_JOB_CHECK_UNIT_VERIFY');
     run('/usr/bin/systemd-analyze',['verify',U+'/'+SERVICE,U+'/'+SOCKET,U+'/'+SLICE]);
     ctl('daemon-reload');ctl('start',SLICE);pin(job);
   }
-  async startSocket(job:WorkerJob){active(job);pin(job);ctl('start',SOCKET);}
-  async verifySocketAndIsolation(job:WorkerJob){
+  async startSocket(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_START_SOCKET');active(job);pin(job);ctl('start',SOCKET);}
+  async verifySocketAndIsolation(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_VERIFY_SOCKET_AND_ISOLATION');
     active(job);pin(job);
     if(show(SOCKET,'ActiveState')!=='active'||show(SOCKET,'Accept')!=='yes'||show(SOCKET,'MaxConnections')!=='1')throw deny();
     const s=lstatSync(R+'/worker.sock');if(!s.isSocket()||s.uid!==0||s.gid!==this.#ownerGid||(s.mode&0o7777)!==0o660)throw deny();
   }
-  async publishReady(job:WorkerJob,ready:string){
+  async publishReady(job:WorkerJob,ready:string){console.error('COMMERCIAL_JOB_STAGE_PUBLISH_READY');
     active(job);await this.verifySocketAndIsolation(job);
     if(Date.now()>=job.expiresAt)throw deny();
     const path=job.directory+'/ready.json';if(!absent(path))throw deny();
     create(path+'.tmp',ready,0o640,this.#ownerGid);renameSync(path+'.tmp',path);syncDir(job.directory);
   }
-  async stopSocket(job:WorkerJob){active(job);stop(SOCKET);}
-  async retractReady(job:WorkerJob){active(job);for(const n of ['ready.json','ready.json.tmp'])removeRegular(job.directory+'/'+n,0o640,this.#ownerGid);}
-  async stopInstances(job:WorkerJob){active(job);for(const unit of instances())stop(unit);stop(SLICE);}
-  async assertQuiescent(job:WorkerJob){
+  async stopSocket(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_STOP_SOCKET');active(job);stop(SOCKET);}
+  async retractReady(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_RETRACT_READY');active(job);for(const n of ['ready.json','ready.json.tmp'])removeRegular(job.directory+'/'+n,0o640,this.#ownerGid);}
+  async stopInstances(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_STOP_INSTANCES');active(job);for(const unit of instances())stop(unit);stop(SLICE);}
+  async assertQuiescent(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_ASSERT_QUIESCENT');
     active(job);
     for(const unit of [SOCKET,SLICE,...instances()])if(!['inactive','failed'].includes(show(unit,'ActiveState')))throw deny();
     if(!absent(R+'/worker.sock'))throw deny();
   }
-  async removeCredentialsAndUnit(job:WorkerJob){
+  async removeCredentialsAndUnit(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_REMOVE_CREDENTIALS_AND_UNIT');
     active(job);await this.assertQuiescent(job);
     for(const [name,expected] of [[SERVICE,serviceText(job)],[SOCKET,socketTemplate],[SLICE,sliceText(job)]])if(!absent(U+'/'+name)){exactFile(U+'/'+name,expected);unlinkSync(U+'/'+name);}
     if(!absent(job.directory)){
@@ -150,7 +159,7 @@ class Platform implements CommercialJobPlatform{
     }
     ctl('daemon-reload');syncDir(U);syncDir(J);
   }
-  async disarmExpiry(job:WorkerJob){active(job);stop(TIMER+'.timer');removeRegular(J+'/active.json',0o600);syncDir(J);}
+  async disarmExpiry(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_DISARM_EXPIRY');active(job);stop(TIMER+'.timer');removeRegular(J+'/active.json',0o600);syncDir(J);}
 }
 async function cleanup(reviewId:string){
   const m=markerSchema.parse(json(J+'/active.json'));
@@ -203,6 +212,7 @@ async function main(){
   // Root-only operator decision file. Its contents must come from an
   // independently reviewed fresh DNS snapshot, not an MCP/browser request.
   const input=action==='review'?await reviewDestination(policy,capture,id):inputSchema.parse(json(R+'/destination-decision.json',16384));
+  console.error('COMMERCIAL_JOB_STAGE_VALIDATE_REVIEW');
   const permit=issueReviewedCommercialPermit(policy,capture,input.hosts,input.snapshot,input.selection,Date.now());
   validateCommercialPdfReady({purpose:'commercial-pdf-worker-ready-v1',permit,ownerUid:ids.ownerUid,storageUid:ids.storageUid},policy,capture,ids.ownerUid,ids.storageUid,now);
   const lifecycle=new CommercialJobLifecycle(new Platform(ids.ownerGid));
