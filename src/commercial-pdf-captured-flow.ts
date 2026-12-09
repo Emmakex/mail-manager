@@ -25,7 +25,7 @@ export const commercialPdfCaptureReceipt=z.strictObject({
   approvalCreated:z.literal(false),sent:z.literal(false),provenanceVerified:z.literal(false)
 });
 export type CommercialPdfCaptureReceipt=z.infer<typeof commercialPdfCaptureReceipt>;
-function validatePolicy(raw:unknown,now:number){
+export function parseCommercialPdfCapturePolicy(raw:unknown,now:number){
   const p=commercialPdfCapturePolicy.parse(raw);
   if(!Number.isSafeInteger(now)||now<0||p.expiresAt<=now||p.expiresAt-now>900000||
      p.expiresAt>p.binding.expiresAt||p.binding.expiresAt-now>3600000)throw deny();
@@ -45,14 +45,14 @@ export class CommercialPdfCapturedFlow{
   #flow?:CommercialPdfStorageFlow;
   constructor(raw:unknown,consent:CommercialPdfConsent,sessions:OwnerSessions,key:Buffer,
     dispatch:(r:CommercialStorageRequest,active:()=>boolean)=>Promise<unknown>,burn:()=>void,clock=Date.now){
-    this.#policy=validatePolicy(raw,clock());this.#consent=consent;this.#sessions=sessions;
+    this.#policy=parseCommercialPdfCapturePolicy(raw,clock());this.#consent=consent;this.#sessions=sessions;
     if(!Buffer.isBuffer(key)||key.length!==32)throw deny();
     this.#key=Buffer.from(key);this.#dispatch=dispatch;this.#burn=burn;this.#clock=clock;
     this.#timer=setTimeout(()=>this.close(),this.#policy.expiresAt-clock());this.#timer.unref();
   }
   #check(){
     if(this.#state==='closed'||this.#clock()>=this.#policy.expiresAt){this.close();throw deny();}
-    return validatePolicy(this.#policy,this.#clock());
+    return parseCommercialPdfCapturePolicy(this.#policy,this.#clock());
   }
   capture(raw:unknown):CommercialPdfCaptureReceipt{
     const p=this.#check();
