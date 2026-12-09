@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inspectCommercialPdfReference} from '../src/commercial-pdf-intake-tool.ts';
+import {inspectCommercialPdfReference} from '../src/pdf-reference-tool.ts';
 test('reference inspection returns only host and bounded metadata statuses',()=>{
  const pdf={download_url:'https://example.com/private.pdf?sig=secret',file_id:'private-id',file_name:'fixture.pdf',mime_type:'application/pdf'};
  const r=inspectCommercialPdfReference({pdf,expectedFilename:'fixture.pdf'});
