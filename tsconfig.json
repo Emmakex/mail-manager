@@ -20,6 +20,7 @@
     "ops/commercial-pdf-storage-worker.ts",
     "ops/commercial-pdf-storage-cleanup.ts",
     "ops/commercial-pdf-draft-worker.ts",
-    "ops/commercial-pdf-synthetic-policy.ts"
+    "ops/commercial-pdf-synthetic-policy.ts",
+    "ops/commercial-pdf-job-systemd.ts"
   ]
 }
