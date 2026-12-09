@@ -78,15 +78,15 @@ function pin(job:WorkerJob){
      show(SLICE,'IPAddressAllow')!==job.networkAddress)throw deny();
   const blocked=show(SLICE,'IPAddressDeny').split(/\s+/).sort().join(' ');
   if(blocked!=='0.0.0.0/0 ::/0'&&blocked!=='any')throw deny();
-  // Require effective ingress and egress kernel attachments in the dedicated
-  // slice; an unsupported systemd/kernel or absent bpftool fails closed.
+  // Read the kernel directly. Require nonempty direct ingress AND egress
+  // programs, each still present in the effective attachment set.
+  // Empty output, unsupported ABI, denied syscall or missing program fails closed.
   const path='/sys/fs/cgroup/'+SLICE;
   if(!lstatSync(path).isDirectory())throw deny();
-  console.error('COMMERCIAL_JOB_CHECK_BPF_ATTACHMENTS');
-  const raw:unknown=JSON.parse(run('/usr/sbin/bpftool',['-j','cgroup','show',path,'effective']));
-  if(!Array.isArray(raw))throw deny();
-  const types=new Set(raw.map(x=>x?.attach_type));
-  if(!(types.has('ingress')||types.has('cgroup_inet_ingress'))||!(types.has('egress')||types.has('cgroup_inet_egress')))throw deny();
+  console.error('COMMERCIAL_JOB_CHECK_BPF_KERNEL_QUERY');
+  const output=run('/usr/bin/python3',['-I','-B',RT+'/ops/commercial-pdf-bpf-query.py','--job']);
+  if(output!=='COMMERCIAL_BPF_DIRECT_AND_EFFECTIVE_OK')throw deny();
+  console.error(output);
 }
 function removeRegular(path:string,mode:number,gid=0){
   if(absent(path))return;
