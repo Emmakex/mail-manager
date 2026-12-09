@@ -50,7 +50,7 @@ done
 for u in mail-commercial-pdf-pilot-rollback.timer mail-commercial-pdf-pilot-rollback.service mail-commercial-reference-inspection-rollback.timer mail-commercial-reference-inspection-rollback.service "$ROLL.timer" "$ROLL.service";do
   if systemctl is-active --quiet "$u";then echo ACTIVE_PILOT_OR_ROLLBACK >&2;exit 1;fi
 done
-test "$(sha256sum "$SITE" | cut -d' ' -f1)" = 50353e913dad588c30a7adc902c6b10dbefdd46ab0a888916669837ca18c6c61
+test "$(sha256sum "$SITE" | cut -d' ' -f1)" = 0a8c05fa132e0d203e5eaf61d10bb6d46728b481248dc9f26db0f9e252e6f2e9
 SERVICES=("$UNIT" mail-owner-web.service mail-owner-draft.socket mail-owner-approval.socket mail-manager-ledger-wal.service mail-crm-prepare.socket)
 for u in "${SERVICES[@]}";do systemctl is-active --quiet "$u";done
 test "$(systemctl show "$UNIT" -p WorkingDirectory --value)" = "$BASE"
@@ -189,7 +189,7 @@ console.log("REFERENCE_STABLE_SYNTHETIC_PARSER_OK");
 ')
 for u in "${SERVICES[@]}";do systemctl is-active --quiet "$u";done
 cmp "$STATE/candidate.ts" "$SOURCE"
-test "$(sha256sum "$SITE" | cut -d' ' -f1)" = 50353e913dad588c30a7adc902c6b10dbefdd46ab0a888916669837ca18c6c61
+test "$(sha256sum "$SITE" | cut -d' ' -f1)" = 0a8c05fa132e0d203e5eaf61d10bb6d46728b481248dc9f26db0f9e252e6f2e9
 systemctl stop "$ROLL.timer"
 SUCCESS=1
 echo COMMERCIAL_REFERENCE_INSPECTION_STABLE

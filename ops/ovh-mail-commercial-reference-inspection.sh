@@ -46,7 +46,7 @@ for p in /run/mail-pdf-storage /opt/mail-manager-pdf-storage /var/lib/mail-manag
 for u in mail-commercial-pdf-pilot-rollback.timer mail-commercial-pdf-pilot-rollback.service "$ROLL.timer" "$ROLL.service";do
   if systemctl is-active --quiet "$u";then echo ACTIVE_PILOT_OR_ROLLBACK >&2;exit 1;fi
 done
-test "$(sha256sum "$SITE" | cut -d' ' -f1)" = 50353e913dad588c30a7adc902c6b10dbefdd46ab0a888916669837ca18c6c61
+test "$(sha256sum "$SITE" | cut -d' ' -f1)" = 0a8c05fa132e0d203e5eaf61d10bb6d46728b481248dc9f26db0f9e252e6f2e9
 for u in "$UNIT" mail-owner-web.service mail-owner-draft.socket mail-owner-approval.socket mail-manager-ledger-wal.service mail-crm-prepare.socket;do systemctl is-active --quiet "$u";done
 test "$(systemctl show "$UNIT" -p WorkingDirectory --value)" = "$BASE"
 test "$(systemctl show mail-owner-web.service -p WorkingDirectory --value)" = /opt/mail-manager-owner/current
