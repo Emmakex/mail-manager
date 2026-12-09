@@ -35,3 +35,11 @@ class KernelQueryTest(unittest.TestCase):
         self.assertEqual(query.ctypes.sizeof(query.Query), 32)
         self.assertEqual(query.Query.prog_ids.offset, 16)
         self.assertEqual(query.Query.prog_cnt.offset, 24)
+
+    def test_diagnostic_targets_leaf_not_slice(self):
+        self.assertEqual(query.target_path(["--diagnostic", "mailpdfdiag1796837696.slice"]),
+                         "mailpdfdiag1796837696.slice/mailpdfdiag1796837696.service")
+        for args in [["--diagnostic", "../foo.slice"], ["--diagnostic", "mailpdfdiag123.slice"],
+                     ["--diagnostic", "mailpdfdiag1796837696.service"]]:
+            with self.assertRaises(RuntimeError):
+                query.target_path(args)

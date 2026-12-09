@@ -53,21 +53,30 @@ def verify(fd, inspect=query):
     for direction in (0, 1):
         direct = inspect(fd, direction, False)
         effective = inspect(fd, direction, True)
-        if not direct or not direct.issubset(effective):
-            raise RuntimeError("missing effective direct program")
+        if not direct:
+            raise RuntimeError("missing direct " + ("ingress" if direction == 0 else "egress"))
+        if not direct.issubset(effective):
+            raise RuntimeError("missing effective " + ("ingress" if direction == 0 else "egress"))
+
+
+def target_path(args):
+    if args == ["--job"]:
+        # Legacy gate intentionally remains fail closed until the leaf
+        # integration has been independently reviewed and certified.
+        return "mailpdfjob.slice"
+    if len(args) == 2 and args[0] == "--diagnostic" and re.fullmatch(r"mailpdfdiag[0-9]{10}\.slice", args[1]):
+        return args[1][:-6] + ".slice/" + args[1][:-6] + ".service"
+    raise RuntimeError("invalid target")
 
 
 def main():
     if os.getuid() != 0:
         raise RuntimeError("root required")
-    if sys.argv[1:] == ["--job"]:
-        slice_name = "mailpdfjob.slice"
-    elif len(sys.argv) == 3 and sys.argv[1] == "--diagnostic" and re.fullmatch(r"mailpdfdiag[0-9]{10}\.slice", sys.argv[2]):
-        slice_name = sys.argv[2]
-    else:
-        raise RuntimeError("invalid target")
-    # Open only the fixed cgroup directory or the narrowly named synthetic one.
-    fd = os.open("/sys/fs/cgroup/" + slice_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    # Systemd v255 compiles IP access policies on leaf units, incorporating
+    # their ancestor slices. The synthetic diagnostic targets that leaf,
+    # never the empty parent slice.
+    path = target_path(sys.argv[1:])
+    fd = os.open("/sys/fs/cgroup/" + path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         verify(fd)
     finally:
@@ -81,5 +90,12 @@ if __name__ == "__main__":
     except OSError as exc:
         # Fixed stage and numeric errno only. No path, IDs or secret material.
         sys.exit("COMMERCIAL_BPF_KERNEL_QUERY_FAILED errno=" + str(exc.errno))
+    except RuntimeError as exc:
+        # Only fixed, allowlisted validation codes; no IDs or paths.
+        reason = str(exc)
+        codes = {"missing direct ingress": "DIRECT_INGRESS", "missing direct egress": "DIRECT_EGRESS",
+                 "missing effective ingress": "EFFECTIVE_INGRESS", "missing effective egress": "EFFECTIVE_EGRESS",
+                 "unsupported ABI": "ABI", "invalid count": "COUNT", "invalid IDs": "IDS"}
+        sys.exit("COMMERCIAL_BPF_KERNEL_QUERY_DENIED " + codes.get(reason, "VALIDATION"))
     except Exception:
         sys.exit("COMMERCIAL_BPF_KERNEL_QUERY_DENIED")
