@@ -72,3 +72,20 @@ Reference-first policy CI passed [run 48074162433](https://github.com/Emmakex/ma
 ## Operational synthetic certification candidate
 
 Browser handoff passed [CI 48074688270](https://github.com/Emmakex/mail-manager/actions/runs/48074688270). The new `ops/ci-commercial-pdf-isolated.sh --synthetic-only <exact-commit>` stages committed code and locked Zod dependencies in a temporary /run directory, creates an isolated socket-activated non-root worker, reuses the actual broker, lock, owner consent, dynamic policy, worker and staging primitives, denies the wrong UID, verifies staged synthetic bytes and tests expiry with an advanced synthetic clock. Worker networking is disabled; cleanup is armed via a three-minute systemd timer before temporary socket activation and also runs on normal exit. Existing service identities/PIDs are compared before/after. This is a certification harness, not a production installer: no gateway, browser edge, real downloader, real ledger, or send path is activated. Run on hosted CI first, then on the known OVH operator account with the exact certified commit and locked dependencies installed using npm ci --ignore-scripts. A live ChatGPT selection remains a separately authorized pilot after this check. No real data or deployment performed by this commit.
+
+## OVH isolated storage certification — 2026-12-09
+
+Exact tested commit: `a4a1ee4b14f2cfc9ffe586d866f185876c4d24fc`. Hosted [CI 48287330952](https://github.com/Emmakex/mail-manager/actions/runs/48287330952) completed successfully. The operator supplied terminal output from `kairoseth-devops-01` for the same pinned commit, reporting:
+
+```
+COMMERCIAL_ISOLATED_WRONG_UID_DENIED
+COMMERCIAL_ISOLATED_OWNER_CONSENT_SOCKET_OK
+COMMERCIAL_ISOLATED_INTEGRITY_AND_EXPIRY_OK
+COMMERCIAL_ISOLATED_STORAGE_OK
+COMMERCIAL_ISOLATED_ROLLBACK_OK
+EXISTING_SERVICES_UNCHANGED
+NO_EXTERNAL_PDF_DOWNLOADED
+NO_EMAIL_SENT
+```
+
+This is operator-reported evidence, not an independent remote inspection. systemd warned twice about the shared `nobody` account used by the synthetic harness; the warning did not prevent successful completion. Do not use that account for the live storage service; provision the dedicated `mail-pdf-storage` identity instead. Phase 13.3 is complete for the synthetic isolated harness only. Production credentials, separate exact draft policy, browser edge, pinned network destination and live MCP tool are not certified or activated. Next: read-only deployment inventory, then a separately authorized one-document synthetic live-reference pilot with rollback. No repeat of this synthetic harness is required absent relevant runtime changes.
