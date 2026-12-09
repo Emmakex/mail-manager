@@ -29,20 +29,27 @@ def deny(conn):
     except OSError:pass
 def handle(conn):
     conn.settimeout(3)
+    stage='PEER'
     try:
         if conn.family!=socket.AF_UNIX:raise ValueError("peer")
         _,actual,_=struct.unpack("3i",conn.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
         if actual!=uid:raise ValueError("peer")
+        stage='REQUEST_FRAME'
         raw=read_frame(conn,LIMIT)
+        stage='OWNER_SOCKET'
         path=Path("/run/mail-pdf-storage/owner/intake.sock")
         info=path.lstat()
         if not stat.S_ISSOCK(info.st_mode) or info.st_uid!=os.getuid() or stat.S_IMODE(info.st_mode)!=0o600:
             raise ValueError("private socket")
         with socket.socket(socket.AF_UNIX) as upstream:
             upstream.settimeout(3);upstream.connect(str(path));upstream.sendall(raw);upstream.shutdown(socket.SHUT_WR)
+            stage='OWNER_RESPONSE'
             result=read_frame(upstream,RECEIPT)
+        stage='GATEWAY_RESPONSE'
         conn.sendall(result)
-    except Exception:deny(conn)
+    except Exception:
+        print('COMMERCIAL_PDF_RELAY_'+stage+'_REJECTED',file=sys.stderr,flush=True)
+        deny(conn)
 signal.alarm(9)
 try:
     with socket.socket(fileno=os.dup(0)) as conn:handle(conn)

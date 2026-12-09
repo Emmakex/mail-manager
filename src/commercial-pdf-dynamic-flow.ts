@@ -17,22 +17,29 @@ export class CommercialPdfDynamicFlow{
   readonly #clock:()=>number;
   #flow?:CommercialPdfStorageFlow;
   #used=false;
-  constructor(raw:unknown,consent:CommercialPdfConsent,sessions:OwnerSessions,key:Buffer,dispatch:(r:CommercialStorageRequest,active:()=>boolean)=>Promise<unknown>,burn:()=>void,clock=Date.now){
+  readonly #diagnostic:(code:string)=>void;
+  constructor(raw:unknown,consent:CommercialPdfConsent,sessions:OwnerSessions,key:Buffer,dispatch:(r:CommercialStorageRequest,active:()=>boolean)=>Promise<unknown>,burn:()=>void,clock=Date.now,diagnostic:(code:string)=>void=()=>{}){
     this.#policy=parseCommercialStoragePolicy(raw,clock());this.#consent=consent;this.#sessions=sessions;
     if(!Buffer.isBuffer(key)||key.length!==32)throw deny();
-    this.#key=Buffer.from(key);this.#dispatch=dispatch;this.#burn=burn;this.#clock=clock;
+    this.#key=Buffer.from(key);this.#dispatch=dispatch;this.#burn=burn;this.#clock=clock;this.#diagnostic=diagnostic;
   }
   offer(raw:unknown){
-    if(this.#used)throw deny();
+    const reject=(code:string):never=>{this.#diagnostic(code);throw deny();};
+    if(this.#used)reject('OFFER_ALREADY_USED');
     const r=commercialPdfOfferInput.parse(raw),b=this.#policy.binding;
-    if(r.draftId!==b.draftId||r.draftDigest!==b.draftDigest||r.pdf.mime_type!=='application/pdf'||
-      r.pdf.file_name!==undefined&&r.pdf.file_name!==b.attachment.filename)throw deny();
-    const permit=deriveCommercialStoragePermit(this.#policy,r.pdf.download_url,this.#clock());
-    this.#burn();this.#used=true;
+    if(r.draftId!==b.draftId||r.draftDigest!==b.draftDigest)reject('DRAFT_BINDING_MISMATCH');
+    if(r.pdf.mime_type!=='application/pdf')reject(r.pdf.mime_type===undefined?'MIME_MISSING':'MIME_MISMATCH');
+    if(r.pdf.file_name!==undefined&&r.pdf.file_name!==b.attachment.filename)reject('FILENAME_MISMATCH');
+    if(this.#clock()>=this.#policy.expiresAt)reject('POLICY_EXPIRED');
+    let permit:ReturnType<typeof deriveCommercialStoragePermit>;
+    try{permit=deriveCommercialStoragePermit(this.#policy,r.pdf.download_url,this.#clock());}
+    catch{throw reject('REFERENCE_OR_DESTINATION_REJECTED');}
+    try{this.#burn();}catch{reject('OFFER_MARKER_FAILED');}
+    this.#used=true;
     try{
       this.#flow=new CommercialPdfStorageFlow(permit,this.#consent,this.#sessions,this.#key,this.#dispatch,this.#clock);
       return commercialPdfOfferReceipt.parse({...this.#flow.offer(r.pdf.download_url),attachmentStored:false,approvalCreated:false,sent:false});
-    }catch{this.#flow?.close();this.#flow=undefined;throw deny();}
+    }catch{this.#diagnostic('OFFER_FAILED_AFTER_MARKER');this.#flow?.close();this.#flow=undefined;throw deny();}
     finally{this.#key.fill(0);}
   }
   #get(){if(!this.#flow)throw deny();return this.#flow;}

@@ -133,7 +133,7 @@ function main(){
       try{
         const consent=new CommercialPdfConsent(syntheticDb??db,sessions,syntheticFlag==='1'?syntheticCommercialReader():createOwnerDraftClient());
         if(config.purpose==='commercial-pdf-storage-policy-v1'){
-          const dynamic=new CommercialPdfDynamicFlow(config,consent,sessions,key,dispatchCommercialStorageUnix,burn);
+          const dynamic=new CommercialPdfDynamicFlow(config,consent,sessions,key,dispatchCommercialStorageUnix,burn,Date.now,code=>console.error('COMMERCIAL_PDF_INTAKE_'+code));
           flow=dynamic;storageIntake=makePdfCommercialIntakeSocket(dynamic);
         }else{
           const exact=new CommercialPdfStorageFlow(config,consent,sessions,key,dispatchCommercialStorageUnix);

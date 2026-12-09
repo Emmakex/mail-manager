@@ -9,7 +9,7 @@ import {registerMailboxReads,type MailboxReads} from './mailbox-read-tools.ts';
 import {registerLedgerReads,type LedgerReads} from './ledger-read-tools.ts';
 import {registerCrmPrepare,type CrmPrepare} from './crm-prepare-tool.ts';
 
-import {registerCommercialPdfOffer,type CommercialPdfIntake} from './commercial-pdf-intake-tool.ts';
+import {registerCommercialPdfOffer,registerCommercialPdfReferenceInspection,type CommercialPdfIntake} from './commercial-pdf-intake-tool.ts';
 import {registerPdfReceipt} from './pdf-receipt-tool.ts';
 import type {PdfReceiptReader} from './pdf-pilot-receipts.ts';
 import {registerPdfPilotIntake,type PilotIntake} from './pdf-pilot-intake.ts';
@@ -32,6 +32,7 @@ export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:
     if(pdfIntake)registerPdfIntakeLab(mcp,pdfIntake);
     if(pdfPilot)registerPdfPilotIntake(mcp,pdfPilot);
     if(pdfReceipt)registerPdfReceipt(mcp,pdfReceipt);
+    if(commercialPdf||pdfReference)registerCommercialPdfReferenceInspection(mcp);
     if(commercialPdf)registerCommercialPdfOffer(mcp,write?{intake:commercialPdf}:{challenge:'Bearer resource_metadata="'+policy.metadataUrl+'", error="insufficient_scope", scope="mail:read mail:prepare"'});
     if(reads)registerMailboxReads(mcp,reads);
     if(ledger)registerLedgerReads(mcp,ledger);
