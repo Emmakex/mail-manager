@@ -6,7 +6,7 @@ import * as z from 'zod/v4';
 import {constants,openSync,closeSync,fstatSync,lstatSync,readSync} from 'node:fs';
 import {commercialPdfCaptureReceipt,parseCommercialPdfCapturePolicy,type CommercialPdfCapturedFlow} from './commercial-pdf-captured-flow.ts';
 import {issueReviewedCommercialPermit} from './commercial-pdf-destination-review.ts';
-import {parseCommercialStoragePermit} from './commercial-pdf-storage-permit.ts';
+import {parseCommercialStoragePermit,type CommercialStoragePermit} from './commercial-pdf-storage-permit.ts';
 import {renderCommercialPdfWorkerJob} from './commercial-pdf-worker-job.ts';
 const deny=()=>Error('Commercial PDF private handoff unavailable.');
 const uid=z.number().int().positive().max(4294967294);
@@ -67,4 +67,38 @@ export function readCommercialPdfReady(policy:unknown,capture:unknown,ownerUid:n
 // runtime must call only after provisioning, and close/revoke on failure.
 export function bindCommercialPdfReady(flow:CommercialPdfCapturedFlow,policy:unknown,capture:unknown,ownerUid:number,ownerGid:number,storageUid:number,now=Date.now()){
   return flow.bindReviewedPermit(readCommercialPdfReady(policy,capture,ownerUid,ownerGid,storageUid,now));
+}
+
+// In-memory readiness lease: only the authenticated owner preview may bind
+// the exact captured reference. Re-check the root-published permit before
+// every later browser action and during dispatch. A revoked or changed
+// readiness after binding is terminal, even if a matching file reappears.
+// The read callback is private runtime configuration, never a request field.
+export class CommercialPdfReadyLease{
+  readonly #read:()=>CommercialStoragePermit;
+  readonly #flow:Pick<CommercialPdfCapturedFlow,'bindReviewedPermit'|'close'>;
+  #permit?:CommercialStoragePermit;
+  #closed=false;
+  constructor(flow:Pick<CommercialPdfCapturedFlow,'bindReviewedPermit'|'close'>,read:()=>CommercialStoragePermit){
+    this.#flow=flow;this.#read=read;
+  }
+  bind(){
+    if(this.#closed)throw deny();
+    if(this.#permit){this.assertReady();return;}
+    // An absent or invalid pre-binding permit has no authorization effect.
+    // Once the exact binding attempt begins, failure is terminal.
+    const permit=this.#read();
+    try{this.#flow.bindReviewedPermit(permit);this.#permit=structuredClone(permit);}
+    catch{this.close();throw deny();}
+  }
+  assertReady(){
+    if(this.#closed||!this.#permit)throw deny();
+    try{
+      if(JSON.stringify(this.#read())!==JSON.stringify(this.#permit))throw deny();
+    }catch{this.close();throw deny();}
+  }
+  active(){
+    try{this.assertReady();return true;}catch{return false;}
+  }
+  close(){if(this.#closed)return;this.#closed=true;this.#permit=undefined;this.#flow.close();}
 }

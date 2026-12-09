@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {planCommercialDestination} from '../src/commercial-pdf-destination-review.ts';
-import {planCommercialPdfPrivateHandoff,validateCommercialPdfReady,readCommercialPdfReady} from '../src/commercial-pdf-private-handoff.ts';
+import {planCommercialPdfPrivateHandoff,validateCommercialPdfReady,readCommercialPdfReady,CommercialPdfReadyLease} from '../src/commercial-pdf-private-handoff.ts';
 import {commercialReferenceCommitment} from '../src/commercial-pdf-worker.ts';
 const now=100000,host='actual.example.com',reference='https://actual.example.com/fixture.pdf?synthetic=secret';
 const binding={purpose:'commercial-pdf-storage-v1',reviewId:'a'.repeat(64),draftId:'12345678-1234-4234-8234-123456789abc',draftDigest:'b'.repeat(64),attachment:{filename:'fixture.pdf',size:42,sha256:'c'.repeat(64)},expiresAt:now+120000};
@@ -24,4 +24,21 @@ test('handoff candidate pairs inert job and exact redacted permit',()=>{
     assert.throws(()=>validateCommercialPdfReady(changed,policy,capture,988,987,now));
   assert.throws(()=>validateCommercialPdfReady(ready,policy,capture,988,987,now+80000));
   assert.throws(()=>planCommercialPdfPrivateHandoff(policy,capture,hosts,snapshot,{...selection,address:'9.9.9.9'},988,987,now));
+});
+
+test('ready lease binds once and permanently revokes on disappearance or changed permit',()=>{
+  const h=planCommercialPdfPrivateHandoff(policy,capture,hosts,snapshot,selection,988,987,now);
+  const permit=validateCommercialPdfReady(JSON.parse(h.candidateReadyJson),policy,capture,988,987,now);
+  let current:typeof permit|undefined,binds=0,closes=0;
+  const lease=new CommercialPdfReadyLease({bindReviewedPermit(raw){
+    assert.deepEqual(raw,permit);binds++;
+    return {reviewId:binding.reviewId,reviewPath:'/owner/pdf-storage-start?reviewId='+binding.reviewId,expiresAt:permit.expiresAt,attachmentStored:false,approvalCreated:false,sent:false};
+  },close(){closes++;}},()=>{if(!current)throw Error('not ready');return current;});
+  assert.equal(lease.active(),false);assert.throws(()=>lease.bind());assert.equal(binds,0);
+  current=permit;lease.bind();lease.bind();assert.equal(binds,1);assert.equal(lease.active(),true);
+  current=undefined;assert.equal(lease.active(),false);assert.equal(closes,1);
+  current=permit;assert.throws(()=>lease.bind());assert.equal(lease.active(),false);assert.equal(binds,1);
+  lease.close();assert.equal(closes,1);
+  const second=new CommercialPdfReadyLease({bindReviewedPermit:()=>({reviewId:binding.reviewId,reviewPath:'/owner/pdf-storage-start?reviewId='+binding.reviewId,expiresAt:permit.expiresAt,attachmentStored:false,approvalCreated:false,sent:false}),close(){closes++;}},()=>{if(!current)throw Error('not ready');return current;});
+  second.bind();current={...permit,address:'8.8.8.8'};assert.throws(()=>second.assertReady());assert.equal(closes,2);
 });

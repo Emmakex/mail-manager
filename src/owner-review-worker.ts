@@ -3,7 +3,8 @@
 import {fstatSync,readFileSync} from 'node:fs';
 import {syntheticCommercialReader,syntheticCommercialDraft} from './commercial-pdf-synthetic-draft.ts';
 import {CommercialPdfConsent} from './commercial-pdf-consent.ts';
-import {CommercialPdfCapturedFlow,parseCommercialPdfCapturePolicy} from './commercial-pdf-captured-flow.ts';
+import {CommercialPdfReadyLease,readCommercialPdfReady} from './commercial-pdf-private-handoff.ts';
+import {CommercialPdfCapturedFlow,parseCommercialPdfCapturePolicy,type CommercialPdfCaptureReceipt} from './commercial-pdf-captured-flow.ts';
 import {CommercialPdfDynamicFlow} from './commercial-pdf-dynamic-flow.ts';
 import {CommercialPdfStorageFlow} from './commercial-pdf-storage-flow.ts';
 import {makeCommercialPdfIntake} from './commercial-pdf-intake.ts';
@@ -98,11 +99,17 @@ function main(){
     const syntheticFlag=process.env.MAIL_OWNER_COMMERCIAL_SYNTHETIC??'0';
     if(syntheticFlag!=='0'&&syntheticFlag!=='1'||syntheticFlag==='1'&&storageFlag!=='1')throw Error('Invalid synthetic mode');
     const captureFlag=process.env.MAIL_OWNER_COMMERCIAL_CAPTURE??'0';
-    // Capture-only integration is synthetic and cannot activate storage.
+    // Capture modes remain synthetic and require independent root provisioning.
     if(captureFlag!=='0'&&captureFlag!=='1'||captureFlag==='1'&&(storageFlag!=='1'||syntheticFlag!=='1'))throw Error('Separate synthetic capture mode required');
+    const bindFlag=process.env.MAIL_OWNER_COMMERCIAL_CAPTURE_BIND??'0';
+    if(bindFlag!=='0'&&bindFlag!=='1'||bindFlag==='1'&&captureFlag!=='1')throw Error('Separate capture binding mode required');
+    const storageUidText=process.env.MAIL_OWNER_COMMERCIAL_STORAGE_UID??'';
+    const storageUid=Number(storageUidText);
+    if(bindFlag==='1'&&(!/^[1-9][0-9]*$/.test(storageUidText)||!Number.isSafeInteger(storageUid)||storageUid>=4294967295||storageUid===uid))throw Error('Distinct storage identity required');
+    let readyLease:CommercialPdfReadyLease|undefined;
     let capturedFlow:CommercialPdfCapturedFlow|undefined;
     let syntheticDb:DatabaseSync|undefined;
-    let flow:CommercialPdfStorageFlow|CommercialPdfDynamicFlow|undefined,storageIntake:ReturnType<typeof makePdfCommercialIntakeSocket>|undefined;
+    let flow:(Pick<CommercialPdfStorageFlow,'previewStart'|'start'|'review'|'decide'|'store'> & {close:()=>void})|undefined,storageIntake:ReturnType<typeof makePdfCommercialIntakeSocket>|undefined;
     if(storageFlag==='1'){
       const parent=lstatSync('/run/mail-pdf-storage'),priv=lstatSync('/run/mail-pdf-storage/owner');
       if(!parent.isDirectory()||parent.uid!==0||(parent.mode&0o7777)!==0o755||!priv.isDirectory()||priv.uid!==uid||(priv.mode&0o7777)!==0o700)throw Error('Unsafe storage intake state');
@@ -139,8 +146,41 @@ function main(){
       try{
         const consent=new CommercialPdfConsent(syntheticDb??db,sessions,syntheticFlag==='1'?syntheticCommercialReader():createOwnerDraftClient());
         if(config.purpose==='commercial-pdf-capture-v1'){
-          const captured=new CommercialPdfCapturedFlow(config,consent,sessions,key,async()=>{throw Error('Capture-only mode');},burn);
+          const policy=config;
+          let captureReceipt:CommercialPdfCaptureReceipt|undefined;
+          const captured=new CommercialPdfCapturedFlow(policy,consent,sessions,key,async(r,active)=>{
+            if(bindFlag!=='1'||!readyLease)throw Error('Capture-only mode');
+            readyLease.assertReady();
+            // The existing channel cancels if the owner session expires or
+            // the root readiness lease is revoked while bytes are in flight.
+            return dispatchCommercialStorageUnix(r,()=>active()&&readyLease?.active()===true);
+          },burn);
           capturedFlow=captured;
+          if(bindFlag==='1'){
+            const lease=new CommercialPdfReadyLease(captured,()=>{
+              if(!captureReceipt)throw Error('No captured reference');
+              return readCommercialPdfReady(policy,captureReceipt,uid,gid,storageUid);
+            });
+            readyLease=lease;
+            const check=(id:string,token:unknown)=>{
+              if(id!==policy.binding.reviewId||!sessions.authenticated(token))throw Error('Invalid storage review');
+            };
+            flow={
+              previewStart(id,token){check(id,token);lease.bind();return captured.previewStart(id,token);},
+              async start(id,token,csrf){check(id,token);lease.assertReady();return captured.start(id,token,csrf);},
+              async review(id,token){check(id,token);lease.assertReady();return captured.review(id,token);},
+              async decide(id,token,csrf,decision){
+                check(id,token);lease.assertReady();const result=await captured.decide(id,token,csrf,decision);
+                if(result.state==='rejected')lease.close();
+                return result;
+              },
+              async store(id,token){
+                check(id,token);lease.assertReady();
+                try{return await captured.store(id,token);}finally{lease.close();}
+              },
+              close(){lease.close();}
+            };
+          }
           storageIntake=makePdfCommercialCaptureSocket({capture(raw){
             try{
               const receipt=captured.capture(raw);
@@ -151,8 +191,9 @@ function main(){
               try{writeSync(fd,JSON.stringify(receipt)+'\n');fsyncSync(fd);}finally{closeSync(fd);}
               const dir=openSync('/run/mail-pdf-storage/owner',constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
               try{fsyncSync(dir);}finally{closeSync(dir);}
+              captureReceipt=receipt;
               return receipt;
-            }catch{captured.close();throw Error('Capture not confirmed');}
+            }catch{readyLease?.close();captured.close();throw Error('Capture not confirmed');}
           }});
         }else if(config.purpose==='commercial-pdf-storage-policy-v1'){
           const dynamic=new CommercialPdfDynamicFlow(config,consent,sessions,key,dispatchCommercialStorageUnix,burn,Date.now,code=>console.error('COMMERCIAL_PDF_INTAKE_'+code));
