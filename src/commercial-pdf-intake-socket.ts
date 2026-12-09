@@ -54,7 +54,7 @@ function makeIntakeSocket<T>(offer:(raw:unknown)=>T|Promise<T>,schema:z.ZodType<
   });
   return {server,close:()=>{for(const socket of sockets)socket.destroy();server.close();}};
 }
-function createIntakeClient<T>(schema:z.ZodType<T>):{offer:(raw:unknown)=>Promise<T>}{
+function createIntakeClient<T extends {expiresAt:number}>(schema:z.ZodType<T>):{offer:(raw:unknown)=>Promise<T>}{
   const envelope=z.strictObject({ok:z.literal(true),result:schema});
   return {async offer(raw){
     try{
