@@ -2,6 +2,7 @@
 // Root-only, explicit pilot adapter. No MCP, HTTP or automatic installation.
 // Invoke only under the fixed operator lock; no arbitrary commands/paths.
 import {execFileSync,spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {constants,openSync,closeSync,readSync,writeFileSync,fstatSync,fsyncSync,lstatSync,mkdirSync,unlinkSync,rmdirSync,renameSync,readdirSync} from 'node:fs';
 import {assertCommercialJobUnitsIdle,classifyUnitFileListing} from '../src/commercial-pdf-systemd-preflight.ts';
 import {CommercialJobLifecycle,type CommercialJobPlatform,type WorkerJob} from '../src/commercial-pdf-job-lifecycle.ts';
@@ -14,9 +15,10 @@ import {commercialDestinationHost,planCommercialDestination,issueReviewedCommerc
 import * as z from 'zod/v4';
 const R='/run/mail-pdf-storage',J=R+'/jobs',U='/run/systemd/system',RT='/opt/mail-manager-pdf-storage/current';
 const SLICE='mailpdfjob.slice',TIMER='mail-commercial-pdf-job-expiry',SOCKET='mail-commercial-pdf-storage.socket',SERVICE='mail-commercial-pdf-storage@.service';
+const INSTANCE='mail-commercial-pdf-storage@job.service',GATE=R+'/worker-gate.json';
 const deny=()=>Error('Commercial PDF systemd operation unavailable; reconcile.');
 const env={PATH:'/usr/sbin:/usr/bin:/sbin:/bin',LANG:'C',LC_ALL:'C',SYSTEMD_PAGER:'cat',SYSTEMD_COLORS:'0'};
-const socketTemplate="# Disabled candidate: do not install/start until separately approved.\n[Socket]\nListenStream=/run/mail-pdf-storage/worker.sock\nAccept=yes\nSocketUser=root\nSocketGroup=mail-manager-owner\nSocketMode=0660\nRemoveOnStop=yes\nMaxConnections=1\n";
+const socketTemplate="# Disabled candidate: do not install/start until separately approved.\n[Socket]\nListenStream=/run/mail-pdf-storage/worker.sock\nAccept=no\nService=mail-commercial-pdf-storage@job.service\nSocketUser=root\nSocketGroup=mail-manager-owner\nSocketMode=0660\nRemoveOnStop=yes\nBacklog=1\nTriggerLimitIntervalSec=15min\nTriggerLimitBurst=1\n";
 const hex=z.string().regex(/^[a-f0-9]{64}$/);
 const inputSchema=z.strictObject({hosts:z.array(z.string()),snapshot:z.unknown(),selection:z.unknown()});
 const markerSchema=z.strictObject({reviewId:hex,permit:z.unknown(),ownerUid:z.number().int().positive(),storageUid:z.number().int().positive()});
@@ -51,8 +53,8 @@ import * as fs from 'node:fs';
 function exactFile(path:string,expected:string){const bytes=read(path,32768,0,0,0o644);try{if(bytes.toString('utf8')!==expected)throw deny();}finally{bytes.fill(0);}}
 function identities(){
   const num=(name:string,flag:string)=>{const s=run('/usr/bin/id',[flag,name]);if(!/^[1-9][0-9]*$/.test(s)||Number(s)>=4294967295)throw deny();return Number(s);};
-  const ownerUid=num('mail-manager-owner','-u'),ownerGid=num('mail-manager-owner','-g'),storageUid=num('mail-pdf-storage','-u');
-  if(ownerUid===storageUid)throw deny();return {ownerUid,ownerGid,storageUid};
+  const ownerUid=num('mail-manager-owner','-u'),ownerGid=num('mail-manager-owner','-g'),storageUid=num('mail-pdf-storage','-u'),storageGid=num('mail-pdf-storage','-g');
+  if(ownerUid===storageUid)throw deny();return {ownerUid,ownerGid,storageUid,storageGid};
 }
 function rootBase(){
   if(process.getuid?.()!==0||process.cwd()!==RT||process.env.MAIL_COMMERCIAL_JOB_OPERATOR!=='1')throw deny();
@@ -68,7 +70,14 @@ function instances(){
 function sliceText(job:WorkerJob){return '[Slice]\nIPAddressDeny=any\nIPAddressAllow='+job.networkAddress+'\n';}
 function serviceText(job:WorkerJob){
   if(job.candidateUnit.split('Environment=MAIL_COMMERCIAL_STORAGE_ENABLED=0').length!==2)throw deny();
-  return job.candidateUnit.replace('Environment=MAIL_COMMERCIAL_STORAGE_ENABLED=0','Environment=MAIL_COMMERCIAL_STORAGE_ENABLED=1').replace('[Service]\n','[Service]\nSlice='+SLICE+'\n');
+  const replace=(s:string,old:string,value:string)=>{if(s.split(old).length!==2)throw deny();return s.replace(old,value);};
+  let unit=replace(job.candidateUnit,'Environment=MAIL_COMMERCIAL_STORAGE_ENABLED=0','Environment=MAIL_COMMERCIAL_STORAGE_ENABLED=1');
+  unit=replace(unit,'[Service]\n','[Service]\nSlice='+SLICE+'\nSockets='+SOCKET+'\nRestart=no\n');
+  unit=replace(unit,'commercial-pdf-storage-broker.py','commercial-pdf-storage-leaf.py');
+  unit=replace(unit,'StandardInput=socket','StandardInput=null');
+  // The unprivileged listener waits for owner consent. The existing broker
+  // still limits one dispatch to 16s and the child enforces the permit expiry.
+  return replace(unit,'RuntimeMaxSec=20s','RuntimeMaxSec=900s');
 }
 function pin(job:WorkerJob){
   console.error('COMMERCIAL_JOB_CHECK_PIN_FILES');
@@ -78,15 +87,32 @@ function pin(job:WorkerJob){
      show(SLICE,'IPAddressAllow')!==job.networkAddress)throw deny();
   const blocked=show(SLICE,'IPAddressDeny').split(/\s+/).sort().join(' ');
   if(blocked!=='0.0.0.0/0 ::/0'&&blocked!=='any')throw deny();
-  // Read the kernel directly. Require nonempty direct ingress AND egress
-  // programs, each still present in the effective attachment set.
-  // Empty output, unsupported ABI, denied syscall or missing program fails closed.
-  const path='/sys/fs/cgroup/'+SLICE;
-  if(!lstatSync(path).isDirectory())throw deny();
-  console.error('COMMERCIAL_JOB_CHECK_BPF_KERNEL_QUERY');
+  if(!lstatSync('/sys/fs/cgroup/'+SLICE).isDirectory())throw deny();
+}
+function leafIdentity(job:WorkerJob){
+  const pid=show(INSTANCE,'MainPID'),invocation=show(INSTANCE,'InvocationID');
+  const path='/'+SLICE+'/'+INSTANCE;
+  if(!/^[1-9][0-9]*$/.test(pid)||!/^[a-f0-9]{32}$/.test(invocation)||
+     show(INSTANCE,'ActiveState')!=='active'||show(INSTANCE,'ControlGroup')!==path||
+     show(INSTANCE,'Slice')!==SLICE||show(INSTANCE,'User')!=='mail-pdf-storage'||
+     show(INSTANCE,'Group')!=='mail-pdf-storage'||show(INSTANCE,'FragmentPath')!==U+'/'+SERVICE||
+     show(INSTANCE,'DropInPaths')!==''||show(INSTANCE,'IPAddressAllow')!==job.networkAddress||
+     show(INSTANCE,'NoNewPrivileges')!=='yes'||show(INSTANCE,'CapabilityBoundingSet')!=='')throw deny();
+  const blocked=show(INSTANCE,'IPAddressDeny').split(/\s+/).sort().join(' ');
+  if(blocked!=='0.0.0.0/0 ::/0'&&blocked!=='any')throw deny();
+  if(fs.readFileSync('/proc/'+pid+'/cgroup','utf8').trim()!=='0::'+path)throw deny();
+  const status=fs.readFileSync('/proc/'+pid+'/status','utf8');
+  const uid=status.match(/^Uid:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/m);
+  if(!uid||uid.slice(1).some(x=>Number(x)!==job.storageUid))throw deny();
+  return {pid:Number(pid),invocation};
+}
+function verifyLeaf(job:WorkerJob){
+  console.error('COMMERCIAL_JOB_CHECK_BPF_LEAF');
+  const before=leafIdentity(job);
   const output=run('/usr/bin/python3',['-I','-B',RT+'/ops/commercial-pdf-bpf-query.py','--job']);
-  if(output!=='COMMERCIAL_BPF_DIRECT_AND_EFFECTIVE_OK')throw deny();
+  if(output!=='COMMERCIAL_BPF_DIRECT_AND_EFFECTIVE_OK'||JSON.stringify(before)!==JSON.stringify(leafIdentity(job)))throw deny();
   console.error(output);
+  return before;
 }
 function removeRegular(path:string,mode:number,gid=0){
   if(absent(path))return;
@@ -109,7 +135,7 @@ class Platform implements CommercialJobPlatform{
       unitPaths:()=>run('/usr/bin/systemd-analyze',['unit-paths']).split('\n').filter(Boolean),
       stage:code=>console.error('COMMERCIAL_JOB_PREFLIGHT_'+code)
     });
-    if(instances().length||![J+'/active.json',J+'/claims/'+job.reviewId,job.directory,R+'/worker.sock',U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE].every(absent))throw deny();
+    if(instances().length||![J+'/active.json',J+'/claims/'+job.reviewId,job.directory,R+'/worker.sock',GATE,U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE].every(absent))throw deny();
     const id=identities();if(id.ownerUid!==job.ownerUid||id.storageUid!==job.storageUid||id.ownerGid!==this.#ownerGid)throw deny();
     // Require a functioning separate draft socket before network activation.
     const ds=lstatSync(R+'/draft.sock');if(!ds.isSocket()||ds.uid!==0||(ds.mode&0o7777)!==0o660)throw deny();
@@ -134,25 +160,29 @@ class Platform implements CommercialJobPlatform{
     run('/usr/bin/systemd-analyze',['verify',U+'/'+SERVICE,U+'/'+SOCKET,U+'/'+SLICE]);
     ctl('daemon-reload');ctl('start',SLICE);pin(job);
   }
-  async startSocket(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_START_SOCKET');active(job);pin(job);ctl('start',SOCKET);}
+  async startSocket(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_START_SOCKET');active(job);pin(job);ctl('start',SOCKET);ctl('start',INSTANCE);}
   async verifySocketAndIsolation(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_VERIFY_SOCKET_AND_ISOLATION');
     active(job);pin(job);
-    if(show(SOCKET,'ActiveState')!=='active'||show(SOCKET,'Accept')!=='yes'||show(SOCKET,'MaxConnections')!=='1')throw deny();
+    if(show(SOCKET,'ActiveState')!=='active'||show(SOCKET,'Accept')!=='no'||show(SOCKET,'Service')!==INSTANCE)throw deny();
+    verifyLeaf(job);
     const s=lstatSync(R+'/worker.sock');if(!s.isSocket()||s.uid!==0||s.gid!==this.#ownerGid||(s.mode&0o7777)!==0o660)throw deny();
   }
   async publishReady(job:WorkerJob,ready:string){console.error('COMMERCIAL_JOB_STAGE_PUBLISH_READY');
     active(job);await this.verifySocketAndIsolation(job);
     if(Date.now()>=job.expiresAt)throw deny();
-    const path=job.directory+'/ready.json';if(!absent(path))throw deny();
+    const path=job.directory+'/ready.json';if(!absent(path)||!absent(GATE))throw deny();
+    const identity=verifyLeaf(job),gid=identities().storageGid;
+    create(GATE,JSON.stringify({...identity,reviewId:job.reviewId,expiresAt:job.expiresAt,permitSha256:createHash('sha256').update(job.permitJson).digest('hex')}),0o640,gid);syncDir(R);
+    if(Date.now()>=job.expiresAt)throw deny();
     create(path+'.tmp',ready,0o640,this.#ownerGid);renameSync(path+'.tmp',path);syncDir(job.directory);
   }
   async stopSocket(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_STOP_SOCKET');active(job);stop(SOCKET);}
-  async retractReady(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_RETRACT_READY');active(job);for(const n of ['ready.json','ready.json.tmp'])removeRegular(job.directory+'/'+n,0o640,this.#ownerGid);}
+  async retractReady(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_RETRACT_READY');active(job);removeRegular(GATE,0o640,identities().storageGid);for(const n of ['ready.json','ready.json.tmp'])removeRegular(job.directory+'/'+n,0o640,this.#ownerGid);}
   async stopInstances(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_STOP_INSTANCES');active(job);for(const unit of instances())stop(unit);stop(SLICE);}
   async assertQuiescent(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_ASSERT_QUIESCENT');
     active(job);
     for(const unit of [SOCKET,SLICE,...instances()])if(!['inactive','failed'].includes(show(unit,'ActiveState')))throw deny();
-    if(!absent(R+'/worker.sock'))throw deny();
+    if(!absent(R+'/worker.sock')||!absent(GATE))throw deny();
   }
   async removeCredentialsAndUnit(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_REMOVE_CREDENTIALS_AND_UNIT');
     active(job);await this.assertQuiescent(job);

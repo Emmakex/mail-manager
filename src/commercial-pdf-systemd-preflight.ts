@@ -5,7 +5,7 @@ export const commercialJobUnits=[
   'mail-commercial-pdf-storage.socket','mail-commercial-pdf-storage@.service',
   'mailpdfjob.slice','mail-commercial-pdf-job-expiry.timer',
   'mail-commercial-pdf-job-expiry.service','mail-commercial-pdf-pilot-rollback.timer',
-  'mail-commercial-pdf-pilot-rollback.service'
+  'mail-commercial-pdf-pilot-rollback.service','mail-commercial-pdf-storage@job.service'
 ] as const;
 type Probe={unitFiles:(unit:string)=>string;property:(unit:string,property:string)=>string;exists:(path:string)=>boolean;unitPaths:()=>string[];stage?:(code:string)=>void};
 const deny=()=>Error('Commercial PDF job units not idle.');

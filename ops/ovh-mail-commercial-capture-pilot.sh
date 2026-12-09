@@ -229,6 +229,7 @@ for u in mail-commercial-pdf-job-expiry.timer mail-commercial-pdf-job-expiry.ser
   if [ "$(systemctl show "$u" -p LoadState --value)" != not-found ];then systemctl stop "$u";fi
 done
 test ! -e /run/mail-pdf-storage/jobs/active.json
+ test ! -e /run/mail-pdf-storage/worker-gate.json
 for u in mail-commercial-pdf-storage.socket mail-commercial-pdf-storage@.service mailpdfjob.slice;do test ! -e "$SYS/$u" && test ! -L "$SYS/$u";done
 # Stop intake and worker before touching credentials or files.
 systemctl stop mail-commercial-pdf-intake.socket mail-commercial-pdf-storage.socket mail-commercial-pdf-draft.socket >/dev/null 2>&1 || true

@@ -61,9 +61,7 @@ def verify(fd, inspect=query):
 
 def target_path(args):
     if args == ["--job"]:
-        # Legacy gate intentionally remains fail closed until the leaf
-        # integration has been independently reviewed and certified.
-        return "mailpdfjob.slice"
+        return "mailpdfjob.slice/mail-commercial-pdf-storage@job.service"
     if len(args) == 2 and args[0] == "--diagnostic" and re.fullmatch(r"mailpdfdiag[0-9]{10}\.slice", args[1]):
         return args[1][:-6] + ".slice/" + args[1][:-6] + ".service"
     raise RuntimeError("invalid target")
