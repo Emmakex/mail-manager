@@ -124,16 +124,10 @@ for parent,dirs,files in os.walk(base,followlinks=False):
         p=Path(parent)/name
         if p.is_symlink():assert p.resolve(strict=True).is_relative_to(base)
 PY
-# Review the exact provider hostname and destination, never accept a signed URL.
-timeout 8 python3 - "$HOST" "$ADDRESS" <<'PY'
-import ipaddress,re,socket,sys
-host,address=sys.argv[1:]
-assert re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}",host)
-values={x[4][0] for x in socket.getaddrinfo(host,443,socket.AF_INET,socket.SOCK_STREAM)}
-assert 1<=len(values)<=32 and address in values
-assert all(ipaddress.IPv4Address(x).is_global and not ipaddress.IPv4Address(x).is_multicast for x in values)
-print("COMMERCIAL_REVIEWED_DESTINATION_DNS_OK")
-PY
+# Resolve once, present that exact bounded public IPv4 snapshot to the operator.
+# No automatic address selection, no broader egress, no signed URL.
+ADDRESS="$(timeout 8 python3 -B "$WORK/stage/ops/commercial_pdf_dns_review.py" resolve "$HOST" > "$WORK/dns.json" && python3 -B "$WORK/stage/ops/commercial_pdf_dns_review.py" select "$HOST" "$ADDRESS" "$WORK/dns.json")"
+echo COMMERCIAL_REVIEWED_DESTINATION_DNS_OK
 python3 -B "$WORK/stage/ops/owner_edge_commercial_storage.py" "$SITE" "$BASELINE" "$WORK/candidate.caddy"
 adapt(){ timeout 20 docker exec "$CADDY" caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile > "$1" 2>"$WORK/adapt.stderr"; }
 adapt "$WORK/before.json"
