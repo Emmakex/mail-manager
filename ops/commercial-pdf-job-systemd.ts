@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Root-only, explicit pilot adapter. No MCP, HTTP or automatic installation.
 // Invoke only under the fixed operator lock; no arbitrary commands/paths.
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {constants,openSync,closeSync,readSync,writeFileSync,fstatSync,fsyncSync,lstatSync,mkdirSync,unlinkSync,rmdirSync,renameSync,readdirSync} from 'node:fs';
-import {assertCommercialJobUnitsIdle} from '../src/commercial-pdf-systemd-preflight.ts';
+import {assertCommercialJobUnitsIdle,classifyUnitFileListing} from '../src/commercial-pdf-systemd-preflight.ts';
 import {CommercialJobLifecycle,type CommercialJobPlatform,type WorkerJob} from '../src/commercial-pdf-job-lifecycle.ts';
 import {renderCommercialPdfWorkerJob} from '../src/commercial-pdf-worker-job.ts';
 import {parseCommercialPdfCapturePolicy,commercialPdfCaptureReceipt} from '../src/commercial-pdf-captured-flow.ts';
@@ -22,6 +22,10 @@ const inputSchema=z.strictObject({hosts:z.array(z.string()),snapshot:z.unknown()
 const markerSchema=z.strictObject({reviewId:hex,permit:z.unknown(),ownerUid:z.number().int().positive(),storageUid:z.number().int().positive()});
 function run(bin:string,args:string[]){return execFileSync(bin,args,{encoding:'utf8',env,timeout:20000,maxBuffer:262144,stdio:['ignore','pipe','pipe']}).trim();}
 function ctl(...args:string[]){return run('/usr/bin/systemctl',args);}
+function unitFiles(unit:string){
+  const r=spawnSync('/usr/bin/systemctl',['list-unit-files','--no-legend','--no-pager',unit],{encoding:'utf8',env,timeout:20000,maxBuffer:262144,stdio:['ignore','pipe','pipe']});
+  return classifyUnitFileListing(r);
+}
 function show(unit:string,property:string){return ctl('show',unit,'-p',property,'--value');}
 function absent(path:string){try{lstatSync(path);return false;}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return true;throw e;}}
 function directory(path:string,mode:number,gid=0){const s=lstatSync(path);if(!s.isDirectory()||s.uid!==0||s.gid!==gid||(s.mode&0o7777)!==mode)throw deny();}
@@ -99,10 +103,11 @@ class Platform implements CommercialJobPlatform{
   async assertIdle(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_ASSERT_IDLE');
     rootBase();
     assertCommercialJobUnitsIdle({
-      unitFiles:unit=>ctl('list-unit-files','--no-legend','--no-pager',unit),
+      unitFiles,
       property:show,
       exists:path=>!absent(path),
-      unitPaths:()=>run('/usr/bin/systemd-analyze',['unit-paths']).split('\n').filter(Boolean)
+      unitPaths:()=>run('/usr/bin/systemd-analyze',['unit-paths']).split('\n').filter(Boolean),
+      stage:code=>console.error('COMMERCIAL_JOB_PREFLIGHT_'+code)
     });
     if(instances().length||![J+'/active.json',J+'/claims/'+job.reviewId,job.directory,R+'/worker.sock',U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE].every(absent))throw deny();
     const id=identities();if(id.ownerUid!==job.ownerUid||id.storageUid!==job.storageUid||id.ownerGid!==this.#ownerGid)throw deny();

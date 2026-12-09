@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertCommercialJobUnitsIdle,commercialJobUnits} from '../src/commercial-pdf-systemd-preflight.ts';
+import {assertCommercialJobUnitsIdle,commercialJobUnits,classifyUnitFileListing} from '../src/commercial-pdf-systemd-preflight.ts';
 function fixture(){
   const files=new Map<string,string>(),properties=new Map<string,string>(),paths=new Set<string>(),queries:string[]=[];
   const slice='mailpdfjob.slice';
@@ -28,4 +28,11 @@ test('only an inert unconfigured slice can be accepted as loaded',()=>{
     const f=fixture();f.properties.set(f.slice+':'+k,v);assert.throws(()=>assertCommercialJobUnitsIdle(f.probe));
   }
   const f=fixture();f.properties.set('mail-commercial-pdf-storage.socket:LoadState','loaded');assert.throws(()=>assertCommercialJobUnitsIdle(f.probe));
+});
+
+test('systemctl empty exact-name listing exits 1 without error; reject real failures',()=>{
+  const empty={status:1,signal:null,stdout:'',stderr:''};
+  assert.equal(classifyUnitFileListing(empty),'');
+  assert.equal(classifyUnitFileListing({...empty,status:0,stdout:'unit.service disabled'}),'unit.service disabled');
+  for(const bad of [{...empty,status:2},{...empty,status:null,signal:'SIGTERM'},{...empty,error:Error('timeout')},{...empty,stderr:'Failed to connect to bus'},{...empty,stdout:'unexpected output'}])assert.throws(()=>classifyUnitFileListing(bad));
 });
