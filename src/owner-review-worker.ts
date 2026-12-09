@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Private production candidate. Loopback only; not a public MCP endpoint.
 import {fstatSync,readFileSync} from 'node:fs';
+import {syntheticCommercialReader,syntheticCommercialDraft} from './commercial-pdf-synthetic-draft.ts';
 import {CommercialPdfConsent} from './commercial-pdf-consent.ts';
 import {CommercialPdfDynamicFlow} from './commercial-pdf-dynamic-flow.ts';
 import {CommercialPdfStorageFlow} from './commercial-pdf-storage-flow.ts';
@@ -93,6 +94,9 @@ function main(){
     stage='COMMERCIAL_PDF_SETUP';
     const storageFlag=process.env.MAIL_OWNER_COMMERCIAL_PDF??'0';
     if(storageFlag!=='0'&&storageFlag!=='1'||storageFlag==='1'&&(pilot||edge!=='1'))throw Error('Separate storage mode required');
+    const syntheticFlag=process.env.MAIL_OWNER_COMMERCIAL_SYNTHETIC??'0';
+    if(syntheticFlag!=='0'&&syntheticFlag!=='1'||syntheticFlag==='1'&&storageFlag!=='1')throw Error('Invalid synthetic mode');
+    let syntheticDb:DatabaseSync|undefined;
     let flow:CommercialPdfStorageFlow|CommercialPdfDynamicFlow|undefined,storageIntake:ReturnType<typeof makePdfCommercialIntakeSocket>|undefined;
     if(storageFlag==='1'){
       const parent=lstatSync('/run/mail-pdf-storage'),priv=lstatSync('/run/mail-pdf-storage/owner');
@@ -109,6 +113,16 @@ function main(){
       const bytes=credential('storage-permit.json',4096);
       let config:ReturnType<typeof parseCommercialStorageConfig>;
       try{config=parseCommercialStorageConfig(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));}finally{bytes.fill(0);}
+      if(syntheticFlag==='1'){
+        const fixture=syntheticCommercialDraft();
+        if(config.binding.draftId!==fixture.id||config.binding.draftDigest!==fixture.digest)throw Error('Synthetic binding mismatch');
+        const p='/run/mail-pdf-storage/owner/synthetic-review.sqlite';
+        // Refuse restart/reuse within a one-shot pilot; original state remains untouched.
+        const fd=openSync(p,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);closeSync(fd);
+        syntheticDb=new DatabaseSync(p,{allowExtension:false});
+        syntheticDb.exec('PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;');
+        if(syntheticDb.prepare('PRAGMA journal_mode=DELETE').get()?.journal_mode!=='delete')throw Error('Synthetic journal');
+      }
       const key=credential('storage-worker.key',32);
       const burn=()=>{
         const fd=openSync('/run/mail-pdf-storage/owner/'+config.binding.reviewId+'.offered',constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW|constants.O_WRONLY,0o600);
@@ -117,7 +131,7 @@ function main(){
         try{fsyncSync(d);}finally{closeSync(d);}
       };
       try{
-        const consent=new CommercialPdfConsent(db,sessions,createOwnerDraftClient());
+        const consent=new CommercialPdfConsent(syntheticDb??db,sessions,syntheticFlag==='1'?syntheticCommercialReader():createOwnerDraftClient());
         if(config.purpose==='commercial-pdf-storage-policy-v1'){
           const dynamic=new CommercialPdfDynamicFlow(config,consent,sessions,key,dispatchCommercialStorageUnix,burn);
           flow=dynamic;storageIntake=makePdfCommercialIntakeSocket(dynamic);
@@ -130,7 +144,7 @@ function main(){
     stage='HTTP_SETUP';
     const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined,edge==='1',undefined,pilot,undefined,flow);
     let stopped=false;
-    const stop=()=>{if(stopped)return;stopped=true;pilot?.close();intake?.close();flow?.close();storageIntake?.close();server.close(()=>db.close());server.closeAllConnections();};
+    const stop=()=>{if(stopped)return;stopped=true;pilot?.close();intake?.close();flow?.close();storageIntake?.close();server.close(()=>{syntheticDb?.close();db.close();});server.closeAllConnections();};
     server.once('error',()=>{console.error('MAIL_OWNER_WEB_FAILED_STAGE=LISTEN');process.exitCode=1;stop();});
     for(const sig of ['SIGINT','SIGTERM'] as const)process.once(sig,stop);
     stage='LISTEN';
