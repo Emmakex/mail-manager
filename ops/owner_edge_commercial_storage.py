@@ -4,7 +4,8 @@ import hashlib,ipaddress,re,sys
 from pathlib import Path
 GET="path /owner/review /owner/logout"
 POST="path /owner/login /owner/begin /owner/reject /owner/logout"
-def candidate(live,expected_hash,permanent=False,mail_approval=False):
+def candidate(live,expected_hash,permanent=False,mail_approval=False,dispatch=False):
+    if dispatch and not mail_approval:raise ValueError('MAIL_APPROVAL_REQUIRED')
     if mail_approval and not permanent:raise ValueError('PERMANENT_MODE_REQUIRED')
     if not re.fullmatch(r"[a-f0-9]{64}",expected_hash) or hashlib.sha256(live.encode()).hexdigest()!=expected_hash:
         raise ValueError("BASELINE_HASH_MISMATCH")
@@ -34,13 +35,14 @@ def candidate(live,expected_hash,permanent=False,mail_approval=False):
         if not lines[k].endswith("\n"):raise ValueError("MATCHER_SHAPE")
         if permanent and method=="POST":addition+=" /owner/pdf-destination-approve"
         if mail_approval:addition+=" /owner/pdf-mail-review" if method=="GET" else " /owner/pdf-mail-approve /owner/pdf-mail-reject"
+        if dispatch:addition+=" /owner/dispatch-review" if method=="GET" else " /owner/dispatch"
         lines[k]=lines[k][:-1]+addition+"\n"
     return "".join(lines)
 if __name__=="__main__":
-    if len(sys.argv) not in (4,5) or len(sys.argv)==5 and sys.argv[4] not in ("--permanent","--permanent-mail-approval"):raise SystemExit("INVALID_ARGUMENTS")
+    if len(sys.argv) not in (4,5) or len(sys.argv)==5 and sys.argv[4] not in ("--permanent","--permanent-mail-approval","--permanent-mail-dispatch"):raise SystemExit("INVALID_ARGUMENTS")
     try:
         live=Path(sys.argv[1]).read_bytes().decode("utf-8")
-        out=candidate(live,sys.argv[2],len(sys.argv)==5,len(sys.argv)==5 and sys.argv[4]=="--permanent-mail-approval")
+        out=candidate(live,sys.argv[2],len(sys.argv)==5,len(sys.argv)==5 and sys.argv[4] in ("--permanent-mail-approval","--permanent-mail-dispatch"),len(sys.argv)==5 and sys.argv[4]=="--permanent-mail-dispatch")
         with open(sys.argv[3],"x") as f:f.write(out)
     except ValueError as exc:raise SystemExit(str(exc)) from None
     print("RESTRICTED_STORAGE_ROUTE_CANDIDATE_ONLY")
