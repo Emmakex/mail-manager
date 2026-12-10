@@ -133,6 +133,9 @@ async function main(){
       if(action==='recover'){
         if(bounded(0,1).length)throw deny();
         // Only a trusted root maintenance/expiry entrypoint may call recovery.
+        const active=journal.active();
+        // Periodic maintenance must never interrupt a still-valid owner job.
+        if(!active||active.expiresAt>Date.now()){process.stdout.write('null');return;}
         const r=await provisioner.recover();process.stdout.write(JSON.stringify(r));return;
       }
       const raw=input.parse(json(bounded(0,4096)));
