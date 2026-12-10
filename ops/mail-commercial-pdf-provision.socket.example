@@ -1,0 +1,12 @@
+# Candidate; install and activate only after reviewed deployment.
+[Socket]
+ListenStream=/run/mail-pdf-storage/provision.sock
+Accept=yes
+SocketUser=root
+SocketGroup=mail-manager-owner
+SocketMode=0660
+RemoveOnStop=yes
+MaxConnections=1
+Backlog=1
+[Install]
+WantedBy=sockets.target
