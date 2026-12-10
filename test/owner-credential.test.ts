@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {exactOwnerReadAcl,readSystemdOwnerVerifier} from '../src/owner-credential.ts';
+import {exactOwnerReadAcl,readSystemdOwnerVerifier,readSystemdDispatchKey} from '../src/owner-credential.ts';
 import {mkdtempSync,writeFileSync,chmodSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -32,5 +32,22 @@ test('private credential owner mode works; ordinary group/world-readable files d
       chmodSync(p,mode);
       assert.throws(()=>readSystemdOwnerVerifier(p,uid));
     }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('dispatch key shares exact private systemd credential policy and requires 32 bytes',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'dispatch-credential-')),p=join(dir,'dispatch.key'),uid=process.getuid!();
+  try{
+    const key=Buffer.alloc(32,7);
+    writeFileSync(p,key,{mode:0o400});
+    const result=readSystemdDispatchKey(p,uid);
+    try{assert.deepEqual(result,key);}finally{result.fill(0);}
+    for(const mode of [0o600,0o440,0o444,0o644,0o4000|0o400]){
+      chmodSync(p,mode);assert.throws(()=>readSystemdDispatchKey(p,uid));
+    }
+    chmodSync(p,0o600);writeFileSync(p,Buffer.alloc(31));chmodSync(p,0o400);
+    assert.throws(()=>readSystemdDispatchKey(p,uid));
+    chmodSync(p,0o600);writeFileSync(p,Buffer.alloc(33));chmodSync(p,0o400);
+    assert.throws(()=>readSystemdDispatchKey(p,uid));
   }finally{rmSync(dir,{recursive:true,force:true});}
 });

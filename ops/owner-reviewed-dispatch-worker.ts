@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Dedicated non-root dispatch worker; invoked only by authenticated Unix peer.
 // No remote MCP tool or arbitrary SMTP/mailbox/path parameters.
-import {constants,openSync,fstatSync,readFileSync,closeSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
+import {readSystemdDispatchKey} from '../src/owner-credential.ts';
 import {join} from 'node:path';
 import {loadConfig,selectMailbox} from '../src/config.ts';
 import {Outbox} from '../src/outbox.ts';
@@ -14,13 +15,7 @@ async function main(){
     process.env.MAIL_MANAGER_CONFIG!=='/etc/mail-manager/mailboxes.json'||process.env.MAIL_MANAGER_OUTBOX!=='/var/lib/mail-manager/outbox.sqlite')throw deny();
   const creds=process.env.CREDENTIALS_DIRECTORY;
   if(!creds||!/^\/run\/credentials\/mail-owner-dispatch@[^/]+\.service$/.test(creds))throw deny();
-  const fd=openSync(join(creds,'dispatch.key'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
-  let key:Buffer;
-  try{
-    const s=fstatSync(fd);
-    if(!s.isFile()||s.size!==32||(s.mode&0o077)!==0||s.nlink!==1)throw deny();
-    key=readFileSync(fd);if(key.length!==32){key.fill(0);throw deny();}
-  }finally{closeSync(fd);}
+  const key=readSystemdDispatchKey(join(creds,'dispatch.key'),process.getuid!());
   try{
     const bytes=readFileSync(0);
     if(bytes.length<1||bytes.length>4096)throw deny();

@@ -14,11 +14,11 @@ export function exactOwnerReadAcl(data:Buffer,uid:number):boolean{
     return data.readUInt16LE(offset)===tag&&data.readUInt16LE(offset+2)===perm&&data.readUInt32LE(offset+4)===id;
   });
 }
-export function readSystemdOwnerVerifier(path:string,uid:number){
+function readSystemdPrivateCredential(path:string,uid:number,max:number){
   const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
   try{
     const s=fstatSync(fd),mode=s.mode&0o7777;
-    if(!s.isFile()||s.nlink!==1||s.size<1||s.size>4096)throw Error('Unsafe owner verifier');
+    if(!s.isFile()||s.nlink!==1||s.size<1||s.size>max)throw Error('Unsafe owner verifier');
     if(mode===0o400&&s.uid===uid){
       // systemd fallback: private owner-readable file in its credential mount.
     }else if(mode===0o440&&s.uid===0&&s.gid===0){
@@ -31,6 +31,18 @@ export function readSystemdOwnerVerifier(path:string,uid:number){
     }else throw Error('Unsafe owner verifier mode');
     const data=readFileSync(fd);
     if(data.length!==s.size)throw Error('Credential changed');
-    try{return parseOwnerVerifier(JSON.parse(data.toString('utf8')));}finally{data.fill(0);}
+    return data;
   }finally{closeSync(fd);}
+}
+
+export function readSystemdOwnerVerifier(path:string,uid:number){
+  const data=readSystemdPrivateCredential(path,uid,4096);
+  try{return parseOwnerVerifier(JSON.parse(data.toString('utf8')));}finally{data.fill(0);}
+}
+// Same descriptor-bound, exact ACL policy as the existing owner verifier.
+// A 0440 stat mode alone is never permission to read a shared group key.
+export function readSystemdDispatchKey(path:string,uid:number){
+  const data=readSystemdPrivateCredential(path,uid,32);
+  if(data.length!==32){data.fill(0);throw Error('Unsafe dispatch credential size');}
+  return data;
 }
