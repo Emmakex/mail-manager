@@ -4,7 +4,7 @@ import hashlib,ipaddress,re,sys
 from pathlib import Path
 GET="path /owner/review /owner/logout"
 POST="path /owner/login /owner/begin /owner/reject /owner/logout"
-def candidate(live,expected_hash):
+def candidate(live,expected_hash,permanent=False):
     if not re.fullmatch(r"[a-f0-9]{64}",expected_hash) or hashlib.sha256(live.encode()).hexdigest()!=expected_hash:
         raise ValueError("BASELINE_HASH_MISMATCH")
     ips=re.findall(r"^[ \t]*remote_ip ([0-9.]+)/32$",live,re.M)
@@ -31,13 +31,14 @@ def candidate(live,expected_hash):
         if len(matches)!=1 or set(block)!=expected|{block[matches[0]]}:raise ValueError("MATCHER_SHAPE")
         k=i+1+matches[0]
         if not lines[k].endswith("\n"):raise ValueError("MATCHER_SHAPE")
+        if permanent and method=="POST":addition+=" /owner/pdf-destination-approve"
         lines[k]=lines[k][:-1]+addition+"\n"
     return "".join(lines)
 if __name__=="__main__":
-    if len(sys.argv)!=4:raise SystemExit("INVALID_ARGUMENTS")
+    if len(sys.argv) not in (4,5) or len(sys.argv)==5 and sys.argv[4]!="--permanent":raise SystemExit("INVALID_ARGUMENTS")
     try:
         live=Path(sys.argv[1]).read_bytes().decode("utf-8")
-        out=candidate(live,sys.argv[2])
+        out=candidate(live,sys.argv[2],len(sys.argv)==5)
         with open(sys.argv[3],"x") as f:f.write(out)
     except ValueError as exc:raise SystemExit(str(exc)) from None
     print("RESTRICTED_STORAGE_ROUTE_CANDIDATE_ONLY")
