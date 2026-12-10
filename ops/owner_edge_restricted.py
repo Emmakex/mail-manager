@@ -2,7 +2,15 @@
 """Restricted first-browser candidate and full-config delta guard."""
 import copy,ipaddress,json,re,sys
 from pathlib import Path
-from owner_edge_candidate import candidate, HOST
+# Load only the exact sibling module, including under python -I -B.
+# Do not add a directory to sys.path or rely on PYTHONPATH.
+from importlib.util import spec_from_file_location, module_from_spec
+_spec=spec_from_file_location("_mail_owner_edge_candidate",Path(__file__).resolve().with_name("owner_edge_candidate.py"))
+if _spec is None or _spec.loader is None:
+    raise ImportError("OWNER_EDGE_CANDIDATE_UNAVAILABLE")
+_module=module_from_spec(_spec)
+_spec.loader.exec_module(_module)
+candidate,HOST=_module.candidate,_module.HOST
 
 def restricted(live,fragment,address):
     ip=ipaddress.ip_address(address)
