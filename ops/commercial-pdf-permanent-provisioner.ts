@@ -20,6 +20,7 @@ const deny=()=>Error('Commercial PDF private operation unavailable; reconcile.')
 const hex=z.string().regex(/^[a-f0-9]{64}$/);
 const input=z.strictObject({reviewId:hex,envelope:z.unknown()});
 const previewInput=z.strictObject({reviewId:hex});
+const closeInput=z.strictObject({reviewId:hex,close:z.literal(true)});
 function dir(path:string,uid:number,gid:number,mode:number){
   const s=lstatSync(path);if(!s.isDirectory()||s.uid!==uid||s.gid!==gid||(s.mode&0o7777)!==mode)throw deny();
 }
@@ -77,7 +78,7 @@ function openJournal(){
 async function main(){
   if(process.getuid?.()!==0||process.cwd()!==ROOT||process.env.MAIL_COMMERCIAL_JOB_OPERATOR!=='1'||
     process.env.MAIL_COMMERCIAL_PERMANENT_PROVISIONER!=='1'||process.env.MAIL_COMMERCIAL_LOCK_HELD!=='1')throw deny();
-  const action=process.argv[2];if(process.argv.length!==3||!['preview','provision','recover'].includes(action))throw deny();
+  const action=process.argv[2];if(process.argv.length!==3||!['preview','provision','close','recover'].includes(action))throw deny();
   process.umask(0o077);
   dir(STATE,0,0,0o700);dir(RUN,0,0,0o755);
   const ownerUid=identity('mail-manager-owner','-u'),ownerGid=identity('mail-manager-owner','-g'),storageUid=identity('mail-pdf-storage','-u');
@@ -143,6 +144,16 @@ async function main(){
     }
     const provisioner=new PrivatePdfProvisioner(db,journal,lifecycle,boundary,key,ownerUid,storageUid);
     try{
+      if(action==='close'){
+        // Exact authenticated owner-peer cleanup only, never activation.
+        const {reviewId}=closeInput.parse(json(bounded(0,4096)));
+        const active=journal.active();
+        if(!active||active.reviewId!==reviewId)throw deny();
+        const receipt=await provisioner.recover();
+        if(!receipt||receipt.reviewId!==reviewId||receipt.state!=='closed')throw deny();
+        process.stdout.write(JSON.stringify({reviewId,closed:true,outcome:receipt.outcome,
+          approvalCreated:false,sent:false}));return;
+      }
       if(action==='recover'){
         if(bounded(0,1).length)throw deny();
         // Only a trusted root maintenance/expiry entrypoint may call recovery.
