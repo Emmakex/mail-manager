@@ -11,8 +11,17 @@ import type {CommercialPdfConsent} from './commercial-pdf-consent.ts';
 import type {PdfOwnerPilot} from './pdf-owner-pilot.ts';
 import type {PdfOwnerReviewLab} from './pdf-owner-review-lab.ts';
 import {OwnerIngress,OWNER_CLIENT_HEADER} from './owner-ingress.ts';
-import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewRecoveryPage,reviewLocation,pdfLabLocation,pdfLabLoginPage,pdfLabReviewPage,pdfStorageReviewPage,pdfStorageStartPage,pdfStorageLoginPage} from './owner-review-ui.ts';
+import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewRecoveryPage,reviewLocation,pdfLabLocation,pdfLabLoginPage,pdfLabReviewPage,pdfStorageReviewPage,pdfStorageStartPage,pdfStorageLoginPage,pdfDestinationReviewPage} from './owner-review-ui.ts';
 const uuid=z.uuid(),hex=z.string().regex(/^[a-f0-9]{64}$/);
+// Optional private adapter; production wiring must authenticate the exact
+// owner decision, use the protected provisioner and never send a MAC to HTML.
+export interface OwnerPdfDestinationApi{
+  // null means independently verified readiness for this review, not failure.
+  preview(reviewId:string,token:string):Promise<ReturnType<typeof import('./commercial-pdf-owner-destination.ts').previewOwnerPdfDestination>|null>;
+  approve(reviewId:string,token:string,csrf:string,address:string):Promise<unknown>;
+}
+const destinationReceipt=z.strictObject({reviewId:hex,expiresAt:z.number().int().positive(),
+  workerReady:z.literal(true),attachmentStored:z.literal(false),approvalCreated:z.literal(false),sent:z.literal(false)});
 const HOST=new URL(OWNER_ORIGIN).host;
 const PRELOGIN='__Host-mail-prelogin';
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
@@ -36,7 +45,8 @@ async function form(req:IncomingMessage,keys:string[],alternate?:string[]){
   const params=new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   return exact(params,alternate&&params.has('reviewId')?alternate:keys);
 }
-export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>,pdfStorage?:Pick<CommercialPdfConsent,'review'|'decide'>,pdfFlow?:Pick<CommercialPdfStorageFlow,'previewStart'|'start'|'review'|'decide'|'store'>){
+export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>,pdfStorage?:Pick<CommercialPdfConsent,'review'|'decide'>,pdfFlow?:Pick<CommercialPdfStorageFlow,'previewStart'|'start'|'review'|'decide'|'store'>,pdfDestination?:OwnerPdfDestinationApi){
+  if(pdfDestination&&!pdfFlow)throw Error('Destination review requires storage flow');
   if(pdfFlow&&(pdfStorage||pdfLab||pdfPilot))throw Error('Separate storage mode required');
   const storage=pdfFlow??pdfStorage;
   if(pdfLab&&pdfPilot)throw Error('Separate PDF modes required');
@@ -98,6 +108,15 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
           const reviewId=hex.parse(exact(p,['reviewId']).reviewId);
           if(tracked)return redirect(res,'/owner/pdf-storage-start?reviewId='+reviewId);
           if(!token||!sessions.authenticated(token))return loginForm(res,reviewId,source,cookieValue(req.headers.cookie,PRELOGIN),false,'storage');
+          if(pdfDestination){
+            const destination=await pdfDestination.preview(reviewId,token);
+            if(!sessions.authenticated(token))return deny(401);
+            if(destination){
+              if(destination.plan.binding.reviewId!==reviewId||destination.plan.expiresAt<=now()||
+                !destination.plan.addresses.includes(destination.address))return deny(403);
+              return html(res,200,pdfDestinationReviewPage(destination));
+            }
+          }
           return html(res,200,pdfStorageStartPage(pdfFlow.previewStart(reviewId,token)));
         }
         if(url.pathname==='/owner/pdf-storage-review'){
@@ -183,6 +202,20 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
         return redirect(res,storageLogin?'/owner/pdf-storage-start?reviewId='+target:isPdf?pdfLabLocation(target,!!pdfPilot):reviewLocation('draftId',target));
       }
       if(!token||!sessions.authenticated(token))return deny(401);
+      if(url.pathname==='/owner/pdf-destination-approve'){
+        if(!pdfDestination)return deny(404);
+        stage='pdf_destination_decision';
+        const data=await form(req,['reviewId','csrf','address']);
+        const reviewId=hex.parse(data.reviewId),csrf=hex.parse(data.csrf);
+        const address=z.string().regex(/^[0-9.]{7,15}$/).parse(data.address);
+        try{
+          const r=destinationReceipt.parse(await pdfDestination.approve(reviewId,token,csrf,address));
+          if(r.reviewId!==reviewId||r.expiresAt<=now()||!sessions.authenticated(token))throw Error('Invalid readiness receipt');
+          return redirect(res,'/owner/pdf-storage-start?reviewId='+reviewId);
+        }catch{
+          return html(res,409,resultPage('Preparación no confirmada','No repitas la operación. Comprueba el registro privado antes de continuar. No se ha autorizado ningún envío por esta página.',true));
+        }
+      }
       if(url.pathname==='/owner/pdf-storage-start'){
         if(!pdfFlow)return deny(404);
         const data=await form(req,['reviewId','csrf']);
