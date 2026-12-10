@@ -15,7 +15,8 @@ test('exact authenticated PDF email approval route publishes once, never sends',
   const ledger=new Outbox(':memory:'),db=new DatabaseSync(':memory:'),now=100000;
   const sessions=new OwnerSessions(async()=>true,()=>now),plans=new OwnerReviewPlans(db,ledger.db);
   const token=await sessions.login('f'.repeat(64));assert.ok(token);
-  const draft=ledger.prepare({brand:'iaempleado',leadId:'LEAD-9999',to:'recipient@example.invalid',subject:'Fixture',body:'<script>synthetic</script>',basis:'Explicit test invitation',evidenceUrl:'https://example.invalid/invite'},'sender@example.invalid');
+  const prepared=ledger.prepare({brand:'iaempleado',leadId:'LEAD-9999',to:'recipient@example.invalid',subject:'Fixture',body:'<script>synthetic</script>',basis:'Explicit test invitation',evidenceUrl:'https://example.invalid/invite'},'sender@example.invalid');
+  const draft=ledger.draft(prepared.id);
   const approval=new OwnerAttachmentApproval(db,sessions,async()=>draft,()=>now);
   const receipt={reviewId:'a'.repeat(64),draftId:draft.id,draftDigest:draft.digest,attachment:{filename:'fixture.pdf',size:42,sha256:'c'.repeat(64)},expiresAt:now+120000,attachmentStored:true,approvalCreated:false,sent:false};
   const p=await approval.begin(receipt,token);
