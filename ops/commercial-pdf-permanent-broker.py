@@ -66,6 +66,8 @@ def secure_dir(path):
 
 def run(action,data):
     if action not in ("preview","provision","recover"):raise ValueError("action")
+    dynamic=os.environ.get("MAIL_COMMERCIAL_DYNAMIC_POLICY","0")
+    if dynamic not in ("0","1"):raise ValueError("mode")
     for path in ("/opt",ROOT.parent,ROOT,ROOT/"ops"):secure_dir(path)
     executable=ROOT/"ops/commercial-pdf-permanent-provisioner.ts"
     s=os.lstat(executable)
@@ -80,7 +82,8 @@ def run(action,data):
         result=subprocess.run(["/usr/bin/node",str(executable),action],input=data,
             stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,cwd=ROOT,
             env={"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LANG":"C","MAIL_COMMERCIAL_JOB_OPERATOR":"1",
-                 "MAIL_COMMERCIAL_PERMANENT_PROVISIONER":"1","MAIL_COMMERCIAL_LOCK_HELD":"1"},
+                 "MAIL_COMMERCIAL_PERMANENT_PROVISIONER":"1","MAIL_COMMERCIAL_LOCK_HELD":"1",
+                 "MAIL_COMMERCIAL_DYNAMIC_POLICY":dynamic},
             timeout=75,check=True)
         if not 0<len(result.stdout)<=LIMIT:raise ValueError("response")
         return json.loads(result.stdout)
