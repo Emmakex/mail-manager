@@ -46,3 +46,10 @@ class EdgeTests(unittest.TestCase):
         mail=candidate(src,digest(src),True,True)
         self.assertEqual(mail,permanent.replace(" /owner/pdf-storage-review\n"," /owner/pdf-storage-review /owner/pdf-mail-review\n").replace(" /owner/pdf-destination-approve\n"," /owner/pdf-destination-approve /owner/pdf-mail-approve /owner/pdf-mail-reject\n"))
         with self.assertRaises(ValueError):candidate(src,digest(src),False,True)
+
+    def test_dispatch_routes_are_separate_and_keep_exact_peer(self):
+        src=fixture().replace(POST,POST+" /owner/approve")
+        mail=candidate(src,digest(src),True,True)
+        send=candidate(src,digest(src),True,True,True)
+        self.assertEqual(send,mail.replace(" /owner/pdf-mail-review\n"," /owner/pdf-mail-review /owner/dispatch-review\n").replace(" /owner/pdf-mail-reject\n"," /owner/pdf-mail-reject /owner/dispatch\n"))
+        with self.assertRaises(ValueError):candidate(src,digest(src),True,False,True)
