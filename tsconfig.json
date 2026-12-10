@@ -23,6 +23,8 @@
     "ops/commercial-pdf-synthetic-policy.ts",
     "ops/commercial-pdf-job-systemd.ts",
     "ops/commercial-pdf-capture-policy.ts",
-    "ops/commercial-pdf-permanent-provisioner.ts"
+    "ops/commercial-pdf-permanent-provisioner.ts",
+    "ops/publish-owner-attachment-approval.ts",
+    "ops/owner-reviewed-dispatch-worker.ts"
   ]
 }
