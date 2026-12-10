@@ -82,6 +82,19 @@ async function main(){
   dir(STATE,0,0,0o700);dir(RUN,0,0,0o755);
   const ownerUid=identity('mail-manager-owner','-u'),ownerGid=identity('mail-manager-owner','-g'),storageUid=identity('mail-pdf-storage','-u');
   dir(RUN+'/owner',ownerUid,ownerGid,0o700);
+  const dynamic=process.env.MAIL_COMMERCIAL_DYNAMIC_POLICY??'0';
+  if(!['0','1'].includes(dynamic))throw deny();
+  const loadPolicy=(rawId:string)=>{
+    const id=hex.parse(rawId);
+    // In reusable mode the independently authenticated owner service supplies
+    // redacted metadata only. Root still validates the authoritative draft,
+    // its configured host allowlist, DNS and exact signed owner decision.
+    const raw=dynamic==='1'?json(read(RUN+'/owner/'+id+'.policy.json',4096,ownerUid,ownerGid)):
+      json(read(RUN+'/capture-policy.json',4096));
+    const p=parseCommercialPdfCapturePolicy(raw,Date.now());
+    if(p.binding.reviewId!==id)throw deny();
+    return p;
+  };
   const platform=createPermanentSystemdPlatform(),db=openJournal(),key=read(STATE+'/destination.key',32);
   try{
     if(key.length!==32)throw deny();
@@ -93,7 +106,7 @@ async function main(){
       async loadInputs(reviewId){
         const id=hex.parse(reviewId);
         return {
-          policy:json(read(RUN+'/capture-policy.json',4096)),
+          policy:loadPolicy(id),
           capture:json(read(RUN+'/owner/'+id+'.capture.json',4096,ownerUid,ownerGid)),
           hosts:json(read(STATE+'/allowed-hosts.json',16384)),
           snapshot:json(read(RUN+'/destination-snapshot.json',16384))
@@ -112,7 +125,7 @@ async function main(){
       const {reviewId}=previewInput.parse(json(bounded(0,4096)));
       if(journal.active()||db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='pdf_destination_consumed'").get()&&
          db.prepare('SELECT 1 FROM pdf_destination_consumed WHERE review_id=?').get(reviewId))throw deny();
-      const policy=json(read(RUN+'/capture-policy.json',4096));
+      const policy=loadPolicy(reviewId);
       const capture=json(read(RUN+'/owner/'+reviewId+'.capture.json',4096,ownerUid,ownerGid));
       const hosts=json(read(STATE+'/allowed-hosts.json',16384));
       const p=parseCommercialPdfCapturePolicy(policy,Date.now());
