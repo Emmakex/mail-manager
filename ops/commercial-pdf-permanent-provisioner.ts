@@ -3,7 +3,11 @@
 // installation supplies the fixed protected directories, socket and root lock.
 // No public HTTP/MCP endpoint, SMTP, shell commands or caller-controlled paths.
 import {DatabaseSync} from 'node:sqlite';
-import {constants,openSync,closeSync,fstatSync,lstatSync,readSync} from 'node:fs';
+import {constants,openSync,closeSync,fstatSync,lstatSync,readSync,writeFileSync,fsyncSync,renameSync,unlinkSync} from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {Resolver} from 'node:dns/promises';
+import {commercialDestinationHost,planCommercialDestination} from '../src/commercial-pdf-destination-review.ts';
+import {parseCommercialPdfCapturePolicy} from '../src/commercial-pdf-captured-flow.ts';
 import {execFileSync} from 'node:child_process';
 import * as z from 'zod/v4';
 import {createPermanentSystemdPlatform} from './commercial-pdf-job-systemd.ts';
@@ -15,6 +19,7 @@ const ROOT='/opt/mail-manager-pdf-storage/current',RUN='/run/mail-pdf-storage',S
 const deny=()=>Error('Commercial PDF private operation unavailable; reconcile.');
 const hex=z.string().regex(/^[a-f0-9]{64}$/);
 const input=z.strictObject({reviewId:hex,envelope:z.unknown()});
+const previewInput=z.strictObject({reviewId:hex});
 function dir(path:string,uid:number,gid:number,mode:number){
   const s=lstatSync(path);if(!s.isDirectory()||s.uid!==uid||s.gid!==gid||(s.mode&0o7777)!==mode)throw deny();
 }
@@ -39,6 +44,20 @@ function identity(name:string,flag:'-u'|'-g'){
   const n=execFileSync('/usr/bin/id',[flag,name],{encoding:'utf8',timeout:2000,env:{PATH:'/usr/bin:/bin',LANG:'C'}}).trim();
   if(!/^[1-9][0-9]*$/.test(n)||Number(n)>=4294967295)throw deny();return Number(n);
 }
+function publishSnapshot(snapshot:unknown){
+  const target=RUN+'/destination-snapshot.json';
+  try{const s=lstatSync(target);if(!s.isFile()||s.uid!==0||s.gid!==0||s.nlink!==1||(s.mode&0o7777)!==0o600)throw deny();}
+  catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
+  const temp=RUN+'/.destination-'+randomBytes(16).toString('hex')+'.tmp';
+  let created=false;
+  try{
+    const fd=openSync(temp,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);created=true;
+    try{writeFileSync(fd,JSON.stringify(snapshot));fsyncSync(fd);}finally{closeSync(fd);}
+    renameSync(temp,target);created=false;
+    const d=openSync(RUN,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
+    try{fsyncSync(d);}finally{closeSync(d);}
+  }finally{if(created)unlinkSync(temp);}
+}
 function openJournal(){
   const path=STATE+'/provision.sqlite';
   // The installer creates the DB explicitly. Never silently recreate a lost
@@ -58,7 +77,7 @@ function openJournal(){
 async function main(){
   if(process.getuid?.()!==0||process.cwd()!==ROOT||process.env.MAIL_COMMERCIAL_JOB_OPERATOR!=='1'||
     process.env.MAIL_COMMERCIAL_PERMANENT_PROVISIONER!=='1'||process.env.MAIL_COMMERCIAL_LOCK_HELD!=='1')throw deny();
-  const action=process.argv[2];if(process.argv.length!==3||!['provision','recover'].includes(action))throw deny();
+  const action=process.argv[2];if(process.argv.length!==3||!['preview','provision','recover'].includes(action))throw deny();
   process.umask(0o077);
   dir(STATE,0,0,0o700);dir(RUN,0,0,0o755);
   const ownerUid=identity('mail-manager-owner','-u'),ownerGid=identity('mail-manager-owner','-g'),storageUid=identity('mail-pdf-storage','-u');
@@ -89,6 +108,26 @@ async function main(){
         if(d.id!==id||d.digest!==digest)throw deny();
       }
     };
+    if(action==='preview'){
+      const {reviewId}=previewInput.parse(json(bounded(0,4096)));
+      if(journal.active()||db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='pdf_destination_consumed'").get()&&
+         db.prepare('SELECT 1 FROM pdf_destination_consumed WHERE review_id=?').get(reviewId))throw deny();
+      const policy=json(read(RUN+'/capture-policy.json',4096));
+      const capture=json(read(RUN+'/owner/'+reviewId+'.capture.json',4096,ownerUid,ownerGid));
+      const hosts=json(read(STATE+'/allowed-hosts.json',16384));
+      const p=parseCommercialPdfCapturePolicy(policy,Date.now());
+      if(p.binding.reviewId!==reviewId)throw deny();
+      const host=commercialDestinationHost(policy,capture,hosts,Date.now());
+      await boundary.assertPreparedDraft(p.binding.draftId,p.binding.draftDigest);
+      const resolver=new Resolver({timeout:2000,tries:1});
+      let addresses:string[];
+      try{addresses=[...new Set(await resolver.resolve4(host))];}finally{resolver.cancel();}
+      const snapshot={host,addresses,resolvedAt:Date.now()};
+      const plan=planCommercialDestination(policy,capture,hosts,snapshot,Date.now());
+      publishSnapshot(snapshot);
+      process.stdout.write(JSON.stringify({reviewId,snapshot,address:plan.addresses[0],expiresAt:plan.expiresAt}));
+      return;
+    }
     const provisioner=new PrivatePdfProvisioner(db,journal,lifecycle,boundary,key,ownerUid,storageUid);
     try{
       if(action==='recover'){
