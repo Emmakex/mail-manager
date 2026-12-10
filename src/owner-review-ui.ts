@@ -78,3 +78,14 @@ export function pdfDestinationReviewPage(p:ReturnType<typeof import('./commercia
   const pair=(label:string,value:string)=>'<div><dt>'+escape(label)+'</dt><dd>'+visible(value)+'</dd></div>';
   return page('Autorizar destino PDF','<section class="panel"><div class="eyebrow">Preparación del adjunto</div><h1>Autorizar destino PDF</h1><p class="notice">Este paso prepara un worker aislado para el destino exacto. No descarga el documento ni autoriza el almacenamiento o el envío.</p><dl class="meta">'+pair('Destino HTTPS',p.plan.host)+pair('IPv4 seleccionada',p.address)+pair('Archivo',b.attachment.filename)+pair('SHA-256 del PDF',b.attachment.sha256)+pair('Borrador',b.draftId)+pair('SHA-256 del borrador',b.draftDigest)+pair('Revisión válida hasta',new Date(p.plan.expiresAt).toISOString())+'</dl><div class="actions"><form method="post" action="/owner/pdf-destination-approve">'+field('reviewId',b.reviewId)+field('address',p.address)+field('csrf',p.csrf)+'<button type="submit">Autorizar destino exacto</button></form></div></section>',true);
 }
+
+/** Separate exact email approval, after verified storage; never sends. */
+export function pdfMailReviewPage(p:Awaited<ReturnType<import('./owner-attachment-approval.ts').OwnerAttachmentApproval['preview']>>){
+  const b=p.binding,a=b.attachment;
+  const pair=(label:string,value:string)=>'<div><dt>'+escape(label)+'</dt><dd>'+visible(value)+'</dd></div>';
+  const hidden=field('planId',p.planId);
+  return page('Aprobar correo con PDF','<section class="panel"><div class="eyebrow">Aprobación comercial · '+visible(p.brand)+'</div><h1>Aprobar correo con PDF</h1><p class="notice">Revisa el correo exacto y el documento ya almacenado. Esta decisión registra una autorización independiente. No ejecuta el envío.</p><dl class="meta">'+pair('Remitente',p.from)+pair('Destinatario',p.to)+pair('Asunto',p.subject)+pair('Borrador',b.draftId)+pair('SHA-256 del borrador',b.draftDigest)+pair('Archivo',a.filename)+pair('Tamaño',String(a.size)+' bytes')+pair('SHA-256 del PDF',a.sha256)+pair('Base del contacto',p.basis)+pair('Evidencia',p.evidenceUrl)+pair('Válido hasta',new Date(p.expiresAt).toISOString())+'</dl><h2>Mensaje exacto</h2><div class="message" dir="auto">'+visible(p.body)+'</div><div class="actions"><form method="post" action="/owner/pdf-mail-reject">'+hidden+field('csrf',p.reject)+'<button class="reject" type="submit">Rechazar correo</button></form><form method="post" action="/owner/pdf-mail-approve">'+hidden+field('csrf',p.approve)+'<button type="submit">Aprobar correo y PDF</button></form></div></section>',true);
+}
+export function pdfStoredMailLink(planId:string,detail:string){
+  return page('PDF almacenado','<section class="panel"><h1>PDF almacenado</h1><p>'+escape(detail)+'</p><p>No se ha autorizado ni enviado ningún correo.</p><p><a class="link" href="/owner/pdf-mail-review?planId='+escape(planId)+'">Revisar correo con PDF</a></p></section>',true);
+}
