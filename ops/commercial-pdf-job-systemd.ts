@@ -8,7 +8,7 @@ import type {PermanentCommercialPdfPlatform} from '../src/commercial-pdf-permane
 import {parseCommercialStoragePermit} from '../src/commercial-pdf-storage-permit.ts';
 import {COMMERCIAL_PDF_STAGE,readStagedCommercialPdf} from '../src/commercial-pdf-stage.ts';
 import {constants,openSync,closeSync,readSync,writeFileSync,fstatSync,fsyncSync,lstatSync,mkdirSync,unlinkSync,rmdirSync,renameSync,readdirSync} from 'node:fs';
-import {assertCommercialJobUnitsIdle,classifyUnitFileListing} from '../src/commercial-pdf-systemd-preflight.ts';
+import {assertCommercialJobUnitsIdle,classifyUnitFileListing,parseSystemdUnitPaths} from '../src/commercial-pdf-systemd-preflight.ts';
 import {CommercialJobLifecycle,type CommercialJobPlatform,type WorkerJob} from '../src/commercial-pdf-job-lifecycle.ts';
 import {renderCommercialPdfWorkerJob} from '../src/commercial-pdf-worker-job.ts';
 import {parseCommercialPdfCapturePolicy,commercialPdfCaptureReceipt} from '../src/commercial-pdf-captured-flow.ts';
@@ -145,7 +145,7 @@ class Platform implements CommercialJobPlatform{
       unitFiles,
       property:show,
       exists:path=>!absent(path),
-      unitPaths:()=>run('/usr/bin/systemd-analyze',['unit-paths']).split('\n').filter(Boolean),
+      unitPaths:()=>parseSystemdUnitPaths(run('/usr/bin/systemd-analyze',['unit-paths'])),
       stage:code=>console.error('COMMERCIAL_JOB_PREFLIGHT_'+code)
     });
     if(instances().length||![J+'/active.json',J+'/claims/'+job.reviewId,job.directory,R+'/worker.sock',GATE,GATE+'.tmp',DRAFT_BINDING,U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE].every(absent))throw deny();
@@ -291,7 +291,7 @@ export function createPermanentSystemdPlatform():PermanentCommercialPdfPlatform{
       if(!paths.every(absent)||instances().length)throw deny();
       assertCommercialJobUnitsIdle({
         unitFiles,property:show,exists:path=>!absent(path),
-        unitPaths:()=>run('/usr/bin/systemd-analyze',['unit-paths']).split('\\n').filter(Boolean)
+        unitPaths:()=>parseSystemdUnitPaths(run('/usr/bin/systemd-analyze',['unit-paths']))
       });
       // A stage is evidence only while independently readable and verified.
       // Absence, expiry, an invalid file or lost receipt is never evidence

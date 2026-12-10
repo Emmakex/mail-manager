@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertCommercialJobUnitsIdle,commercialJobUnits,classifyUnitFileListing} from '../src/commercial-pdf-systemd-preflight.ts';
+import {assertCommercialJobUnitsIdle,commercialJobUnits,classifyUnitFileListing,parseSystemdUnitPaths} from '../src/commercial-pdf-systemd-preflight.ts';
 function fixture(){
   const files=new Map<string,string>(),properties=new Map<string,string>(),paths=new Set<string>(),queries:string[]=[];
   const slice='mailpdfjob.slice';
@@ -35,4 +35,15 @@ test('systemctl empty exact-name listing exits 1 without error; reject real fail
   assert.equal(classifyUnitFileListing(empty),'');
   assert.equal(classifyUnitFileListing({...empty,status:0,stdout:'unit.service disabled'}),'unit.service disabled');
   for(const bad of [{...empty,status:2},{...empty,status:null,signal:'SIGTERM'},{...empty,error:Error('timeout')},{...empty,stderr:'Failed to connect to bus'},{...empty,stdout:'unexpected output'}])assert.throws(()=>classifyUnitFileListing(bad));
+});
+
+test('real multiline systemd unit paths are parsed identically for activation and recovery',()=>{
+  const text='/etc/systemd/system\n/run/systemd/system\n/usr/lib/systemd/system\n';
+  const f=fixture();
+  const probe={...f.probe,unitPaths:()=>parseSystemdUnitPaths(text)};
+  assert.deepEqual(probe.unitPaths(),f.probe.unitPaths());
+  assert.doesNotThrow(()=>assertCommercialJobUnitsIdle(probe));
+  f.paths.add('/run/systemd/system/mail-commercial-pdf-storage.socket.d');
+  assert.throws(()=>assertCommercialJobUnitsIdle(probe));
+  assert.throws(()=>parseSystemdUnitPaths('/etc/systemd/system\\n/run/systemd/system'));
 });

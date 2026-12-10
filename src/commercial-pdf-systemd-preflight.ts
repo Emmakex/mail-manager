@@ -17,6 +17,12 @@ export function classifyUnitFileListing(r:{status:number|null;signal:string|null
   if(r.status===1&&r.stdout.trim()==='')return '';
   throw deny();
 }
+// Both activation and recovery parse actual line-delimited systemd output.
+export function parseSystemdUnitPaths(stdout:string){
+  const paths=stdout.split('\n').filter(Boolean);
+  if(!paths.length||paths.length>128||paths.some(x=>!x.startsWith('/')||x.includes('\0')||x.includes('\r')||x.includes('\n')||x.includes('\\')))throw deny();
+  return paths;
+}
 export function assertCommercialJobUnitsIdle(p:Probe){
   p.stage?.('UNIT_PATHS');
   const paths=p.unitPaths();
