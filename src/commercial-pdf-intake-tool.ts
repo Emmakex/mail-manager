@@ -3,8 +3,9 @@
 import * as z from 'zod/v4';
 import type {McpServer} from '@modelcontextprotocol/server';
 import {pdfReferenceSchema} from './pdf-reference-only.ts';
+import {reviewedSchema} from './reviewed-send.ts';
 const hex=z.string().regex(/^[a-f0-9]{64}$/);
-export const commercialPdfOfferInput=z.strictObject({pdf:pdfReferenceSchema,draftId:z.uuid(),draftDigest:hex});
+export const commercialPdfOfferInput=z.strictObject({pdf:pdfReferenceSchema,draftId:z.uuid(),draftDigest:hex,attachment:reviewedSchema.shape.attachment.unwrap().optional()});
 export const commercialPdfOfferReceipt=z.strictObject({reviewId:hex,reviewPath:z.string().max(128),expiresAt:z.number().int().positive(),
   attachmentStored:z.literal(false),approvalCreated:z.literal(false),sent:z.literal(false)})
   .refine(r=>r.reviewPath==='/owner/pdf-storage-start?reviewId='+r.reviewId);
