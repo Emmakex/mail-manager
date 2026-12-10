@@ -3,6 +3,10 @@
 // Invoke only under the fixed operator lock; no arbitrary commands/paths.
 import {execFileSync,spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+import type {PermanentCommercialPdfPlatform} from '../src/commercial-pdf-permanent-lifecycle.ts';
+import {parseCommercialStoragePermit} from '../src/commercial-pdf-storage-permit.ts';
+import {COMMERCIAL_PDF_STAGE,readStagedCommercialPdf} from '../src/commercial-pdf-stage.ts';
 import {constants,openSync,closeSync,readSync,writeFileSync,fstatSync,fsyncSync,lstatSync,mkdirSync,unlinkSync,rmdirSync,renameSync,readdirSync} from 'node:fs';
 import {assertCommercialJobUnitsIdle,classifyUnitFileListing} from '../src/commercial-pdf-systemd-preflight.ts';
 import {CommercialJobLifecycle,type CommercialJobPlatform,type WorkerJob} from '../src/commercial-pdf-job-lifecycle.ts';
@@ -211,6 +215,77 @@ async function cleanup(reviewId:string){
   await p.removeCredentialsAndUnit(job);await p.disarmExpiry(job);
   console.log('COMMERCIAL_JOB_CLEANUP_OK');
 }
+// The same certified OS adapter is used by the separately installed permanent
+// provisioner. No browser/MCP call can construct it; the private entrypoint
+// must hold the existing root flock during all operations. The independent
+// expiry timer still runs the original fixed close-only operator.
+export function createPermanentSystemdPlatform():PermanentCommercialPdfPlatform{
+  rootBase();
+  if(process.env.MAIL_COMMERCIAL_PERMANENT_PROVISIONER!=='1')throw deny();
+  const assertNoPilot=()=>{
+    for(const u of ['mail-commercial-capture-pilot-rollback.timer','mail-commercial-capture-pilot-rollback.service',
+      'mail-commercial-pdf-pilot-rollback.timer','mail-commercial-pdf-pilot-rollback.service']){
+      if(show(u,'LoadState')!=='not-found')throw deny();
+    }
+    for(const u of ['mail-manager-oauth-gateway.service','mail-owner-web.service']){
+      for(const path of ['/run/systemd/system','/etc/systemd/system']){
+        if(!absent(path+'/'+u+'.d/zz-commercial-capture-pilot.conf')||
+           !absent(path+'/'+u+'.d/zz-commercial-pdf-pilot.conf'))throw deny();
+      }
+    }
+  };
+  assertNoPilot();
+  const ids=identities(),p=new Platform(ids.ownerGid);
+  const checkJob=(job:WorkerJob)=>{
+    rootBase();assertNoPilot();
+    const current=identities();
+    if(current.ownerUid!==job.ownerUid||current.storageUid!==job.storageUid||
+       current.ownerGid!==ids.ownerGid||current.storageGid!==ids.storageGid)throw deny();
+  };
+  return {
+    async assertIdle(job){checkJob(job);await p.assertIdle(job);},
+    claim:job=>p.claim(job),
+    armExpiry:job=>p.armExpiry(job),
+    stage:job=>p.stage(job),
+    startSocket:job=>p.startSocket(job),
+    verifySocketAndIsolation:job=>p.verifySocketAndIsolation(job),
+    publishReady:(job,ready)=>p.publishReady(job,ready),
+    stopSocket:job=>p.stopSocket(job),
+    retractReady:job=>p.retractReady(job),
+    stopInstances:job=>p.stopInstances(job),
+    assertQuiescent:job=>p.assertQuiescent(job),
+    removeCredentialsAndUnit:job=>p.removeCredentialsAndUnit(job),
+    disarmExpiry:job=>p.disarmExpiry(job),
+    async reconcileClosedJob(job){
+      checkJob(job);
+      // If the marker exists, only the matching exact job can be cleaned.
+      // If expiry already removed it (or a reboot cleared /run), prove
+      // complete absence below; never synthesize ownership to remove files.
+      if(!absent(J+'/active.json')){active(job);await cleanup(job.reviewId);}
+      const paths=[J+'/active.json',job.directory,R+'/worker.sock',GATE,GATE+'.tmp',
+        U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE];
+      if(!paths.every(absent)||instances().length)throw deny();
+      assertCommercialJobUnitsIdle({
+        unitFiles,property:show,exists:path=>!absent(path),
+        unitPaths:()=>run('/usr/bin/systemd-analyze',['unit-paths']).split('\\n').filter(Boolean)
+      });
+      // A stage is evidence only while independently readable and verified.
+      // Absence, expiry, an invalid file or lost receipt is never evidence
+      // that the download did not occur. No retry and no new attachment read
+      // after its deadline. Returned bytes are zeroed immediately.
+      const permit=parseCommercialStoragePermit(JSON.parse(job.permitJson),job.expiresAt-1);
+      const b=permit.binding,now=Date.now();
+      if(now>=b.expiresAt)return 'uncertain';
+      try{
+        const result=readStagedCommercialPdf(COMMERCIAL_PDF_STAGE,job.storageUid,b,
+          {id:b.draftId,digest:b.draftDigest},now);
+        result.bytes.fill(0);
+        return 'stored';
+      }catch{return 'uncertain';}
+    }
+  };
+}
+
 async function reviewDestination(policy:unknown,capture:unknown,host:string){
   const hosts=[host],target=commercialDestinationHost(policy,capture,hosts,Date.now());
   const resolver=new Resolver({timeout:2000,tries:1});
@@ -254,4 +329,6 @@ async function main(){
   const ready=await lifecycle.activate(permit,ids.ownerUid,ids.storageUid);
   console.log(JSON.stringify({...ready,workerReady:true,attachmentStored:false,approvalCreated:false,sent:false}));
 }
-try{await main();}catch{console.error('COMMERCIAL_JOB_OPERATOR_RECONCILIATION_REQUIRED');process.exitCode=1;}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+  try{await main();}catch{console.error('COMMERCIAL_JOB_OPERATOR_RECONCILIATION_REQUIRED');process.exitCode=1;}
+}
