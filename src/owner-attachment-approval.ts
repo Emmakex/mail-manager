@@ -66,11 +66,10 @@ export class OwnerAttachmentApproval{
   async preview(id:string,token:unknown){
     const row=this.#pending(id,token),b=exact(row),d=await this.#draft(b,token),fresh=this.#pending(id,token);
     if(fresh.binding!==row.binding||fresh.binding_digest!==row.binding_digest)throw deny();
-    const action={purpose:'pdf-mail-decide' as const,planId:id,bindingDigest:row.binding_digest};
+    const actions=this.#sessions.issuePdfMailReview(token,{planId:id,bindingDigest:row.binding_digest},row.expires_at);
     return {planId:id,expiresAt:row.expires_at,binding:b,bindingDigest:row.binding_digest,from:d.from,to:d.to,brand:d.brand,leadId:d.leadId,
       subject:d.subject,body:d.body,html:htmlBody(d.body),basis:d.basis,evidenceUrl:d.evidenceUrl,
-      approve:this.#sessions.issue(token,{...action,decision:'approve'},row.expires_at),
-      reject:this.#sessions.issue(token,{...action,decision:'reject'},row.expires_at)};
+      ...actions};
   }
   async decide(id:string,token:unknown,csrf:unknown,raw:unknown){
     const decision=z.enum(['approve','reject']).parse(raw),row=this.#pending(id,token),b=exact(row);
