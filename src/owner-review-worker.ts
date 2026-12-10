@@ -3,6 +3,7 @@
 import {fstatSync,readFileSync} from 'node:fs';
 import {syntheticCommercialReader,syntheticCommercialDraft} from './commercial-pdf-synthetic-draft.ts';
 import {CommercialPdfConsent} from './commercial-pdf-consent.ts';
+import {ReusableCommercialPdfOwner} from './commercial-pdf-reusable-owner.ts';
 import {CommercialPdfReadyLease,readCommercialPdfReady} from './commercial-pdf-private-handoff.ts';
 import {CommercialPdfCapturedFlow,parseCommercialPdfCapturePolicy,type CommercialPdfCaptureReceipt} from './commercial-pdf-captured-flow.ts';
 import {CommercialPdfDynamicFlow} from './commercial-pdf-dynamic-flow.ts';
@@ -107,6 +108,8 @@ function main(){
     const bindFlag=process.env.MAIL_OWNER_COMMERCIAL_CAPTURE_BIND??'0';
     if(bindFlag!=='0'&&bindFlag!=='1'||bindFlag==='1'&&captureFlag!=='1')throw Error('Separate capture binding mode required');
     if(permanentFlag==='1'&&bindFlag!=='1')throw Error('Permanent binding required');
+    const reusableFlag=process.env.MAIL_OWNER_COMMERCIAL_REUSABLE??'0';
+    if(!['0','1'].includes(reusableFlag)||reusableFlag==='1'&&permanentFlag!=='1')throw Error('Separate reusable mode required');
     let destination:OwnerPdfDestinationApi|undefined;
     let destinationKey:Buffer|undefined;
     const storageUidText=process.env.MAIL_OWNER_COMMERCIAL_STORAGE_UID??'';
@@ -120,7 +123,7 @@ function main(){
       const parent=lstatSync('/run/mail-pdf-storage'),priv=lstatSync('/run/mail-pdf-storage/owner');
       if(!parent.isDirectory()||parent.uid!==0||(parent.mode&0o7777)!==0o755||!priv.isDirectory()||priv.uid!==uid||(priv.mode&0o7777)!==0o700)throw Error('Unsafe storage intake state');
       if(captureFlag==='0')socket('/run/mail-pdf-storage/worker.sock');
-      else{try{lstatSync('/run/mail-pdf-storage/worker.sock');throw Error('Capture requires absent worker socket');}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
+      else if(reusableFlag==='0'){try{lstatSync('/run/mail-pdf-storage/worker.sock');throw Error('Capture requires absent worker socket');}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
       function credential(name:string,max:number){
         const fd=openSync(join(creds!,name),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
         try{
@@ -129,6 +132,30 @@ function main(){
           const bytes=readFileSync(fd);if(bytes.length!==info.size||bytes.length>max){bytes.fill(0);throw Error('Credential size');}return bytes;
         }finally{closeSync(fd);}
       }
+      if(reusableFlag==='1'){
+        socket(PERMANENT_PDF_SOCKET);
+        const workerKey=credential('storage-worker.key',32),signingKey=credential('destination.key',32);
+        try{
+          const readDraft=createOwnerDraftClient(),consent=new CommercialPdfConsent(db,sessions,readDraft);
+          const reusable=new ReusableCommercialPdfOwner(db,sessions,consent,{
+            readDraft,
+            publish(policy,receipt){
+              const parent='/run/mail-pdf-storage/owner';
+              for(const [suffix,value] of [['policy',policy],['capture',receipt]] as const){
+                const path=parent+'/'+receipt.reviewId+'.'+suffix+'.json';
+                const fd=openSync(path,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);
+                try{writeSync(fd,JSON.stringify(value)+'\\n');fsyncSync(fd);}finally{closeSync(fd);}
+              }
+              const d=openSync(parent,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
+              try{fsyncSync(d);}finally{closeSync(d);}
+            },
+            readReady:(policy,receipt)=>readCommercialPdfReady(policy,receipt,uid,gid,storageUid),
+            preview:previewPermanentPdfDestination,provision:createPermanentPdfClient(),
+            dispatch:dispatchCommercialStorageUnix
+          },workerKey,signingKey);
+          flow=reusable;destination=reusable;storageIntake=makePdfCommercialCaptureSocket(reusable);
+        }finally{workerKey.fill(0);signingKey.fill(0);}
+      }else{
       const bytes=credential('storage-permit.json',4096);
       let config:ReturnType<typeof parseCommercialStorageConfig>|ReturnType<typeof parseCommercialPdfCapturePolicy>;
       try{const raw=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));config=captureFlag==='1'?parseCommercialPdfCapturePolicy(raw,Date.now()):parseCommercialStorageConfig(raw);}finally{bytes.fill(0);}
@@ -244,6 +271,7 @@ function main(){
           flow=exact;storageIntake=makePdfCommercialIntakeSocket(makeCommercialPdfIntake(config,exact,burn));
         }
       }finally{key.fill(0);}
+      }
     }
     stage='HTTP_SETUP';
     const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined,edge==='1',undefined,pilot,undefined,flow,destination);
