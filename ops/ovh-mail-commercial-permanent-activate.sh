@@ -112,8 +112,10 @@ if [ "$MODE" = --rollback ];then
 fi
 # No replacement or second activation over an existing persistent identity.
 for p in "$ROOT" "$STATE" "$RUN" /var/lib/mail-manager-pdf-storage /var/lib/mail-manager-pdf-attachments "$TMP" "$C/activation-state" "$SYS/$G.d/$DROP" "$SYS/$O.d/$DROP";do absent "$p";done
-! getent passwd mail-pdf-storage >/dev/null
-! getent group mail-pdf-storage >/dev/null
+if getent passwd mail-pdf-storage >/dev/null || getent group mail-pdf-storage >/dev/null;then
+  echo PERMANENT_STORAGE_IDENTITY_ALREADY_EXISTS >&2
+  exit 1
+fi
 for p in "$CFG/units/"*;do
   unit="$(basename "$p")"
   while IFS= read -r dir;do
@@ -175,7 +177,7 @@ with sqlite3.connect(p/"provision.sqlite") as db:
 fd=os.open(p,os.O_RDONLY|os.O_DIRECTORY);os.fsync(fd);os.close(fd)
 PY
 sed "s/@STORAGE_UID@/$WU/" "$CFG/owner.conf.in" > "$C/owner.conf"
-! grep -q '@STORAGE_UID@' "$C/owner.conf"
+if grep -q '@STORAGE_UID@' "$C/owner.conf";then exit 1;fi
 # Only now install exact unit candidates. Failure before here has not changed
 # live gateway/owner; retain staged private state for reviewed maintenance.
 armed=1
