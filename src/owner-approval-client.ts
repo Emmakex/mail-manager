@@ -3,15 +3,16 @@
 import {createConnection} from 'node:net';
 import * as z from 'zod/v4';
 import {publishRequestSchema,type PublishRequest} from './owner-approval-publisher.ts';
+import {attachmentApprovalRequest} from './owner-attachment-approval.ts';
 export const OWNER_APPROVAL_SOCKET='/run/mail-owner-approval.sock';
 export const publicationReceiptSchema=z.strictObject({id:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/),expiresAt:z.number().int().positive(),approved:z.literal(true),sent:z.literal(false)});
 export type PublicationReceipt=z.infer<typeof publicationReceiptSchema>;
 export type OwnerApprovalPublisher=(request:PublishRequest)=>Promise<PublicationReceipt>;
 const LIMIT=4096;
 const uncertain=()=>Error('Approval not confirmed; reconcile exact record before retry');
-export function createOwnerApprovalClient(socketPath=OWNER_APPROVAL_SOCKET):OwnerApprovalPublisher{
-  return async raw=>{
-    const input=publishRequestSchema.parse(raw),bytes=Buffer.from(JSON.stringify(input));
+function approvalChannel<T extends {draftId:string;digest:string}>(socketPath:string,schema:z.ZodType<T>){
+  return async(raw:T)=>{
+    const input=schema.parse(raw),bytes=Buffer.from(JSON.stringify(input));
     return await new Promise((resolve,reject)=>{
       const conn=createConnection({path:socketPath,allowHalfOpen:true});
       const header=Buffer.alloc(4);header.writeUInt32BE(bytes.length);
@@ -32,4 +33,12 @@ export function createOwnerApprovalClient(socketPath=OWNER_APPROVAL_SOCKET):Owne
       });
     });
   };
+}
+
+export function createOwnerApprovalClient(socketPath=OWNER_APPROVAL_SOCKET):OwnerApprovalPublisher{
+  return approvalChannel(socketPath,publishRequestSchema);
+}
+export const OWNER_ATTACHMENT_APPROVAL_SOCKET='/run/mail-owner-attachment-approval.sock';
+export function createOwnerAttachmentApprovalClient(){
+  return approvalChannel(OWNER_ATTACHMENT_APPROVAL_SOCKET,attachmentApprovalRequest);
 }
