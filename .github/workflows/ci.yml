@@ -118,6 +118,7 @@ jobs:
           ! grep -r 'MAIL_MANAGER_SEND_ENABLED=1' "$WORK/config"
       - name: Owner-only approval and dispatch candidate syntax
         run: |
+          bash -n ops/ovh-mail-owner-phase16-stage.sh
           python3 -m py_compile ops/owner-attachment-approval-broker.py ops/owner-reviewed-dispatch-broker.py
           node --check ops/publish-owner-attachment-approval.ts
           node --check ops/owner-reviewed-dispatch-worker.ts
