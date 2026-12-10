@@ -106,7 +106,7 @@ jobs:
         run: python3 -m py_compile ops/commercial-pdf-storage-broker.py && node --check ops/commercial-pdf-storage-worker.ts
       - name: Permanent PDF deployment candidate rendering
         run: |
-          bash -n ops/ovh-mail-commercial-permanent-stage.sh
+          bash -n ops/ovh-mail-commercial-permanent-stage.sh && bash -n ops/ovh-mail-commercial-permanent-activate.sh
           python3 -m py_compile ops/render-commercial-pdf-permanent.py
           WORK="$(mktemp -d)"
           trap 'rm -rf -- "$WORK"' EXIT
