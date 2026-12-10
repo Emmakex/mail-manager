@@ -20,8 +20,9 @@ import {OwnerSessions,verifyOwnerPassword} from './owner-review-session.ts';
 import {persistentOwnerLoginBudget} from './owner-login-budget.ts';
 import {RemoteOwnerReviewPlans} from './owner-review-plans.ts';
 import {createOwnerDraftClient,OWNER_DRAFT_SOCKET} from './owner-draft-reader.ts';
-import {createOwnerApprovalClient,OWNER_APPROVAL_SOCKET} from './owner-approval-client.ts';
-import {makeOwnerReviewHttp,type OwnerPdfDestinationApi} from './owner-review-http.ts';
+import {createOwnerApprovalClient,OWNER_APPROVAL_SOCKET,createOwnerAttachmentApprovalClient,OWNER_ATTACHMENT_APPROVAL_SOCKET} from './owner-approval-client.ts';
+import {OwnerAttachmentApproval} from './owner-attachment-approval.ts';
+import {makeOwnerReviewHttp,type OwnerPdfDestinationApi,type OwnerPdfMailApi} from './owner-review-http.ts';
 import {createPermanentPdfClient,previewPermanentPdfDestination,closePermanentPdfReview,PERMANENT_PDF_SOCKET} from './commercial-pdf-permanent-client.ts';
 import {previewOwnerPdfDestination,authorizeOwnerPdfDestination} from './commercial-pdf-owner-destination.ts';
 import {PdfOwnerPilot} from './pdf-owner-pilot.ts';
@@ -110,6 +111,9 @@ function main(){
     if(permanentFlag==='1'&&bindFlag!=='1')throw Error('Permanent binding required');
     const reusableFlag=process.env.MAIL_OWNER_COMMERCIAL_REUSABLE??'0';
     if(!['0','1'].includes(reusableFlag)||reusableFlag==='1'&&permanentFlag!=='1')throw Error('Separate reusable mode required');
+    const pdfMailFlag=process.env.MAIL_OWNER_PDF_MAIL_APPROVAL??'0';
+    if(!['0','1'].includes(pdfMailFlag)||pdfMailFlag==='1'&&(reusableFlag!=='1'||flag!=='1'||edge!=='1'))throw Error('Separate attachment approval mode required');
+    let pdfMail:OwnerPdfMailApi|undefined;
     let destination:OwnerPdfDestinationApi|undefined;
     let destinationKey:Buffer|undefined;
     const storageUidText=process.env.MAIL_OWNER_COMMERCIAL_STORAGE_UID??'';
@@ -154,6 +158,10 @@ function main(){
             dispatch:dispatchCommercialStorageUnix
           },workerKey,signingKey);
           flow=reusable;destination=reusable;storageIntake=makePdfCommercialCaptureSocket(reusable);
+          if(pdfMailFlag==='1'){
+            socket(OWNER_ATTACHMENT_APPROVAL_SOCKET);
+            pdfMail={plans:new OwnerAttachmentApproval(db,sessions,readDraft),publish:createOwnerAttachmentApprovalClient()};
+          }
         }finally{workerKey.fill(0);signingKey.fill(0);}
       }else{
       const bytes=credential('storage-permit.json',4096);
@@ -274,7 +282,7 @@ function main(){
       }
     }
     stage='HTTP_SETUP';
-    const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined,edge==='1',undefined,pilot,undefined,flow,destination);
+    const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined,edge==='1',undefined,pilot,undefined,flow,destination,pdfMail);
     let stopped=false;
     const stop=()=>{if(stopped)return;stopped=true;destinationKey?.fill(0);pilot?.close();intake?.close();flow?.close();capturedFlow?.close();storageIntake?.close();server.close(()=>{syntheticDb?.close();db.close();});server.closeAllConnections();};
     server.once('error',()=>{console.error('MAIL_OWNER_WEB_FAILED_STAGE=LISTEN');process.exitCode=1;stop();});
