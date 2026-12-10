@@ -153,7 +153,7 @@ function main(){
               for(const [suffix,value] of [['policy',policy],['capture',receipt]] as const){
                 const path=parent+'/'+receipt.reviewId+'.'+suffix+'.json';
                 const fd=openSync(path,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);
-                try{writeSync(fd,JSON.stringify(value)+'\\n');fsyncSync(fd);}finally{closeSync(fd);}
+                try{writeSync(fd,JSON.stringify(value)+'\n');fsyncSync(fd);}finally{closeSync(fd);}
               }
               const d=openSync(parent,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
               try{fsyncSync(d);}finally{closeSync(d);}
