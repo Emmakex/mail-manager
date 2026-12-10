@@ -14,7 +14,7 @@ import type {OwnerSessions} from './owner-review-session.ts';
 import type {OwnerDraftReader} from './owner-review-plans.ts';
 import type {CommercialStoragePermit} from './commercial-pdf-storage-permit.ts';
 import type {OwnerPdfDestinationApi} from './owner-review-http.ts';
-import type {createPermanentPdfClient,previewPermanentPdfDestination} from './commercial-pdf-permanent-client.ts';
+import type {createPermanentPdfClient,previewPermanentPdfDestination,closePermanentPdfReview} from './commercial-pdf-permanent-client.ts';
 import type * as z from 'zod/v4';
 const deny=()=>Error('Commercial PDF operation unavailable; reconcile before retry.');
 type Policy=z.infer<typeof commercialPdfCapturePolicy>;
@@ -28,6 +28,7 @@ export interface ReusablePdfBoundary{
   readReady(policy:Policy,receipt:CommercialPdfCaptureReceipt):CommercialStoragePermit;
   preview:typeof previewPermanentPdfDestination;
   provision:ReturnType<typeof createPermanentPdfClient>;
+  finish:typeof closePermanentPdfReview;
   dispatch:(request:CommercialStorageRequest,active:()=>boolean)=>Promise<unknown>;
 }
 export class ReusableCommercialPdfOwner implements OwnerPdfDestinationApi{
@@ -126,14 +127,28 @@ export class ReusableCommercialPdfOwner implements OwnerPdfDestinationApi{
   async review(id:string,token:unknown){const a=this.#check(id,token);a.lease.assertReady();return a.flow.review(id,token);}
   async decide(id:string,token:unknown,csrf:unknown,decision:unknown){
     const a=this.#check(id,token);a.lease.assertReady();const result=await a.flow.decide(id,token,csrf,decision);
-    if(result.state==='rejected')this.#clear(a,true);
+    if(result.state==='rejected'){
+      // The independent storage rejection is already committed. A lost
+      // cleanup response never changes that decision or permits a retry.
+      this.#busy=true;
+      try{await this.#finish(a);}finally{this.#busy=false;}
+    }
     return result;
   }
   async store(id:string,token:unknown){
     const a=this.#check(id,token);if(this.#busy)throw deny();a.lease.assertReady();this.#busy=true;
-    try{const receipt=await a.flow.store(id,token);this.#clear(a,true);return receipt;}
+    try{const receipt=await a.flow.store(id,token);await this.#finish(a);return receipt;}
     catch{this.#clear(a);throw deny();}
     finally{this.#busy=false;}
+  }
+  async #finish(a:Active){
+    a.lease.close();
+    let closed=false;
+    try{
+      const r=await this.#boundary.finish(a.policy.binding.reviewId);
+      closed=r.reviewId===a.policy.binding.reviewId&&r.closed===true&&r.approvalCreated===false&&r.sent===false;
+    }catch{/* independent expiry reconciliation; never retry the job */}
+    this.#clear(a,closed);
   }
   close(){this.#closed=true;if(this.#active)this.#clear(this.#active);this.#workerKey.fill(0);this.#destinationKey.fill(0);}
 }
