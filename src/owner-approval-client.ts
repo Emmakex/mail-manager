@@ -13,7 +13,7 @@ const uncertain=()=>Error('Approval not confirmed; reconcile exact record before
 function approvalChannel<T extends {draftId:string;digest:string}>(socketPath:string,schema:z.ZodType<T>){
   return async(raw:T)=>{
     const input=schema.parse(raw),bytes=Buffer.from(JSON.stringify(input));
-    return await new Promise((resolve,reject)=>{
+    return await new Promise<PublicationReceipt>((resolve,reject)=>{
       const conn=createConnection({path:socketPath,allowHalfOpen:true});
       const header=Buffer.alloc(4);header.writeUInt32BE(bytes.length);
       const parts:Buffer[]=[];let total=0;
