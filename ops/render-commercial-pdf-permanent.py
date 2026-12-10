@@ -24,7 +24,7 @@ def render(ops,out,gateway_uid):
                  "mail-commercial-pdf-cleanup.timer"):
         unit(name)
     unit("mail-commercial-pdf-intake@.service",[
-        ("@GATEWAY_UID@",gateway_uid),
+        ("commercial-pdf-intake-peer.py @GATEWAY_UID@\n","commercial-pdf-intake-peer.py "+gateway_uid+"\n"),
         ("MAIL_COMMERCIAL_INTAKE_ENABLED=0","MAIL_COMMERCIAL_INTAKE_ENABLED=1")])
     unit("mail-commercial-pdf-draft.service",[
         ("Environment=MAIL_COMMERCIAL_DRAFT_READ_ENABLED=0","Environment=MAIL_COMMERCIAL_DRAFT_READ_ENABLED=1\nEnvironment=MAIL_COMMERCIAL_DRAFT_DYNAMIC=1"),
