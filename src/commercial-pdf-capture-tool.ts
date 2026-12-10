@@ -7,7 +7,7 @@ export type CommercialPdfCaptureIntake={capture:(raw:unknown)=>CommercialPdfCapt
 type Access={intake:CommercialPdfCaptureIntake;challenge?:never}|{intake?:never;challenge:string};
 export function registerCommercialPdfCapture(mcp:McpServer,access:Access){
   mcp.registerTool('mail_capture_commercial_pdf',{
-    description:'Capture exactly one explicitly selected host-provided PDF reference for an independently prepared draft and digest. Returns redacted destination review metadata only. No DNS, PDF download, storage, approval or sending. Do not retry uncertain outcomes or invent references.',
+    description:'Capture exactly one explicitly selected host-provided PDF reference for an independently prepared draft and digest. In reusable mode supply attachment filename, exact byte size and SHA-256 from independently verified metadata; never guess them. Returns redacted destination review metadata only. No DNS, PDF download, storage, approval or sending. Do not retry uncertain outcomes or invent references.',
     inputSchema:commercialPdfOfferInput,annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},
     _meta:{'openai/fileParams':['pdf'],securitySchemes:[{type:'oauth2',scopes:['mail:read','mail:prepare']}]}
   },async input=>{
