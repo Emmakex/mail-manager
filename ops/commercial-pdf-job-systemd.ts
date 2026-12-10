@@ -176,7 +176,7 @@ class Platform implements CommercialJobPlatform{
       // reader. The storage UID can only query its dedicated Unix socket.
       create(DRAFT_BINDING,JSON.stringify(draftBinding(job)),0o640,draftReaderGid());syncDir(R);
     }
-    const key=read(R+'/worker.key',32);try{if(key.length!==32)throw deny();create(job.keyPath,key);}finally{key.fill(0);}
+    const key=read(process.env.MAIL_COMMERCIAL_DYNAMIC_POLICY==='1'?'/var/lib/mail-manager-pdf-provisioner/worker.key':R+'/worker.key',32);try{if(key.length!==32)throw deny();create(job.keyPath,key);}finally{key.fill(0);}
     create(U+'/'+SERVICE,serviceText(job),0o644);create(U+'/'+SOCKET,socketTemplate,0o644);create(U+'/'+SLICE,sliceText(job),0o644);
     syncDir(job.directory);syncDir(U);
     console.error('COMMERCIAL_JOB_CHECK_UNIT_VERIFY');
