@@ -104,6 +104,8 @@ jobs:
         run: bash -n ops/ovh-mail-commercial-capture-pilot.sh && bash -n ops/ovh-mail-commercial-pdf-pilot.sh && python3 -m py_compile ops/commercial-pdf-job-operator.py ops/commercial-pdf-bpf-query.py ops/commercial-pdf-storage-leaf.py && python3 -m unittest discover -s ops -p 'test_commercial_pdf_bpf_query.py' && python3 -m unittest discover -s ops -p 'test_commercial_pdf_storage_leaf.py' && node --check ops/commercial-pdf-job-systemd.ts
       - name: Commercial PDF executable syntax checks
         run: python3 -m py_compile ops/commercial-pdf-storage-broker.py && node --check ops/commercial-pdf-storage-worker.ts
+      - name: Permanent PDF provisioner syntax and private broker boundary
+        run: python3 -m py_compile ops/commercial-pdf-permanent-broker.py && python3 -m unittest discover -s ops -p 'test_commercial_pdf_permanent_broker.py' && node --check ops/commercial-pdf-permanent-provisioner.ts
       - name: Commercial PDF private broker peer and receipt tests
         run: python3 -m unittest discover -s ops -p 'test_commercial_pdf_storage_broker.py'
       - name: Private separated PDF Unix channel
