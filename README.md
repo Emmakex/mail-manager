@@ -44,4 +44,4 @@ Public source code only. Never commit credentials, private mailbox data, actual 
 
 ## Status
 
-Architecture baseline only. No live mailbox connectivity, MCP server, SMTP execution or CRM synchronization is certified yet.
+Authenticated MCP mailbox reads, direct PDF capture/storage, individual owner approval and one internal SMTP delivery with matching IMAP receipt have been validated on OVH. The internal pilot is closed; general commercial sending remains disabled. The consolidation candidate is not a stable deployment. See [release profile and remaining gates](release/README.md) and [technical evidence](docs/commercial-pdf-attachments.md).

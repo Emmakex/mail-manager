@@ -1,0 +1,1436 @@
+{
+  "schema": 1,
+  "profile": "post-pilot-approval-only",
+  "sourceCommit": "c40a499556cc58032310295ea48f45c9f7660087",
+  "baselineCommit": "ce72dc89eb32dc617dd420b917f3d262c79812a2",
+  "excluded": [
+    "ops/ovh-mail-owner-self-mailbox-pilot.sh"
+  ],
+  "files": [
+    {
+      "path": "ops/approve-draft.ts",
+      "gitBlob": "af62b0d5fcf7e3d3f05602fddf21e1c1ef590fb8",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/approve-reviewed.ts",
+      "gitBlob": "b33af9277345eb46e5854c5cdf8e78840db0debc",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/check-public-mcp.ts",
+      "gitBlob": "94091993df35db603652b7ac80dec3234495c4ce",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ci-commercial-pdf-isolated.sh",
+      "gitBlob": "dbdbf315660b29568f5f97068b2771ad003170ed",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ci-pdf-epoch-sandbox.sh",
+      "gitBlob": "f2a814231b7ab738d12785ee445895dac002c9ce",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ci-pdf-intake-peer.sh",
+      "gitBlob": "b6621b30c3a547cd73b7aafa66cc2b2620226df3",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ci-pdf-receipts.sh",
+      "gitBlob": "008759831ad72493a04eca109470427cb7c9d70a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ci-pdf-separated-channel.sh",
+      "gitBlob": "4e8f7b0ba7118f095aceed2c4ec53a68d358910c",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ci-pdf-separated-isolation.sh",
+      "gitBlob": "59d6af1ba0143418c803ad73da5c2835d54ccdf0",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-bpf-query.py",
+      "gitBlob": "201735ff939622ff658f4ebbf942e401329f803b",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-capture-policy.ts",
+      "gitBlob": "2e4ff48ba0d552b5557dee8b23503d766c0673ea",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-draft-worker.ts",
+      "gitBlob": "e4a3f1a12748a1d960e0323dca21218ab898a1ce",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-intake-peer.py",
+      "gitBlob": "b1d07e2e191784c96dbd80f8d826633902f2c27d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-isolated-broker.py",
+      "gitBlob": "4f5dc5b9b20c61d442a9193c24650c64621de94a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-job-operator.py",
+      "gitBlob": "383390646704e0badaa187d6139ea74a4a33afd6",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-job-systemd.ts",
+      "gitBlob": "79248c96a886dab6e152456ad338da1550cf710d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-permanent-broker.py",
+      "gitBlob": "8c2e46193909a48bd50c5dbc07de21729986724d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-permanent-provisioner.ts",
+      "gitBlob": "0d14ae10b2af9f32382c77380c3e13816a463c12",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-storage-broker.py",
+      "gitBlob": "3eee3993008643b634dd23b5e6218f6898ec82ff",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-storage-cleanup.py",
+      "gitBlob": "d71bf3b049b530c8e0d09fe2e9fb00b4157ba72d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-storage-cleanup.ts",
+      "gitBlob": "8f0479195dfd59da5a99291c8dd842741a18221d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-storage-leaf.py",
+      "gitBlob": "8d6d2bd3dca1300b7da7fb0c9df300c5d5c409d9",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-storage-lock.py",
+      "gitBlob": "7956b17e7ba9f42485336c7fea665a3c2fc176c3",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-storage-worker.ts",
+      "gitBlob": "200f51365c3104c98c5e0a401aaef18e555f7b40",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial-pdf-synthetic-policy.ts",
+      "gitBlob": "5dec147387ee6b6f8e8e45ac7009684aa61b8f3c",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/commercial_pdf_dns_review.py",
+      "gitBlob": "f41d8ebaabe7b1e4570f4f2e511aac57d9207099",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/internal-smtp-test.ts",
+      "gitBlob": "1be97978bb3e6fd6d89f15a735f033f80d6a7f93",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-cleanup.service.example",
+      "gitBlob": "c214652a9951925ecbbe9c1c2c8779f0876a06fd",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-cleanup.timer.example",
+      "gitBlob": "79f3b4419a5df4c9a91312fda70848883e093b8a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-draft.service.example",
+      "gitBlob": "e4a42e590b375548de2603a97ed7dc0bc14b4e92",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-draft.socket.example",
+      "gitBlob": "58ab1633636a47fe5e1951fab6b850736d4b1299",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-draft.synthetic.service.example",
+      "gitBlob": "bbbe303fc36170d4fe38cf983862526c08eedbe5",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-intake.socket.example",
+      "gitBlob": "09d92428cfeb314c17f8865f528ce7b27e39088d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-intake@.service.example",
+      "gitBlob": "5f18474b22b02db5e09a62fa2992e027f712251d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-provision-recover.service.example",
+      "gitBlob": "f93f86d49b97923cea0262118084fbe489875c09",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-provision-recover.timer.example",
+      "gitBlob": "8ccd2cfe74da7c91e8117c5f06a43c6b43eb137a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-provision.socket.example",
+      "gitBlob": "115c7c0981fc04709afa99ec4673958b373e634f",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-provision@.service.example",
+      "gitBlob": "a335d202f3b288ed7b620f87ed9fb6e5bf26a307",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-storage.socket.example",
+      "gitBlob": "dd6a168f2c83578ef2a52f7252dd6219bc76641f",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-commercial-pdf-storage@.service.example",
+      "gitBlob": "5f5a41c0e06bbc2388253b415a86ba51ffa6b6e8",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-crm-execution.dropin.example",
+      "gitBlob": "4379aadc2342fdbbcf84377936a32f3142e346bd",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-crm-execution.tmpfiles.example",
+      "gitBlob": "7702e9515cf89601210852381b51fa50a7518036",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-crm-prepare.socket.example",
+      "gitBlob": "63706408b2d9415dea3514e8ab52a005c3e3309a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-crm-prepare@.service.example",
+      "gitBlob": "71f98b2f6369607f35e701f369fd8dd4534379db",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-crm-status.service.example",
+      "gitBlob": "39ccbb4839a2a3123c1eeea1e9bcf05640519848",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-issuer-lab.py",
+      "gitBlob": "40c21e53dbd9ce87192253af59e38d3e21b5f612",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-issuer-lab.sh",
+      "gitBlob": "4bb4fcccd2121399f29b13cf59e030a53978f13a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-issuer-policy-check.ts",
+      "gitBlob": "904b77d955c5febd36166f241dae2950feb4cd80",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-issuer-prepare-check.ts",
+      "gitBlob": "f7f20f2668801184e64bb5a4bd62a6d621d72b67",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-caddy-bridge.service.example",
+      "gitBlob": "8c9d7b892955628d438fcf2830dcaecc7ada8d4d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-caddy-bridge.socket.example",
+      "gitBlob": "dd23d6420c7f6d26c294a8984255a7679ad85153",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-drive-preflight.service.example",
+      "gitBlob": "86e5bf3b82cf2209fb790166c568e0adb6ab6e75",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-ledger-read.service.example",
+      "gitBlob": "1b112185709b7f6934f756423b7636d19348f314",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-ledger-read.socket.example",
+      "gitBlob": "99d12a821a91df5cf2941abc03d7d873b1690920",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-ledger-wal.service.example",
+      "gitBlob": "b142b5a701f981b867eab2d8c5522f5e6c594aeb",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-oauth-commercial-storage.conf.example",
+      "gitBlob": "53cbe8debef82456fb989890a38c6abd475eb3ac",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-oauth-gateway.service.example",
+      "gitBlob": "a0072b4751f3b479582315a98f44e60749f06680",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-read.service.example",
+      "gitBlob": "53a7d9bf88c278d3b289acb10c0d1cf93ae4c51e",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-read.socket.example",
+      "gitBlob": "2c755d7dd523e80bda44f9d63488db4b9ce85576",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-remote.service.example",
+      "gitBlob": "46e38b351928c1e74db2dcbcec2671d02f5de4d6",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-manager-staging.service.example",
+      "gitBlob": "e75cf72571e28f01c52bba071295277b7dc90b0e",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-mcp.kairoseth.com.caddy.example",
+      "gitBlob": "fccea38f06cd2554743d4dba94f724b047bb4d6f",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-approval-production.service.example",
+      "gitBlob": "5c34c596a5725118f57dfd72c672d9c4fe4fca11",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-approval.socket.example",
+      "gitBlob": "2df08cf427bc907a8b34ae3cf24b4a7383bab6a2",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-approval@.service.example",
+      "gitBlob": "4d89228dab6008eb4fa52dce6f51e48158b78136",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-attachment-approval.socket.example",
+      "gitBlob": "c60b9ac639041eedd3e3026c924710c6ebf09a5b",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-attachment-approval@.service.example",
+      "gitBlob": "f418b166dc8e496ad18a98ec667b6cc8d9c2ea3a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-caddy-bridge.service.example",
+      "gitBlob": "67efed3023a387c2543f4fa3914e29bfad385e5b",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-caddy-bridge.socket.example",
+      "gitBlob": "cc770e271ef4265fdf8c4c991641b6006d54a07b",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-dispatch.socket.example",
+      "gitBlob": "2321d695b43e051d8e00231baa7317b768c8eb77",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-dispatch@.service.example",
+      "gitBlob": "5106ab848344b6469e64c7e305841d3328b97caf",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-draft.service.example",
+      "gitBlob": "284a8b234cb4e730ee31fedde19e356e2f626fcb",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-draft.socket.example",
+      "gitBlob": "72d8ceb7cb9c893d8975928f7181850b0cbe9ee7",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-routes.caddy.example",
+      "gitBlob": "50d146b55b825e01db25fbd61e34f1a4cc207c3a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-web-commercial-storage.conf.example",
+      "gitBlob": "93afc307ae03058caaf732ecf401210a8dd060a9",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-owner-web.service.example",
+      "gitBlob": "4df997cab3eb180601cd51676eb221442c1c6b33",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-pdf-digest.socket.example",
+      "gitBlob": "e6dcb90f8aea81a63e9d35f39c530d530b6c4786",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-pdf-digest@.service.example",
+      "gitBlob": "8978a989cab551169c80fb15981f2f910fd3816d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-pdf-pilot-intake.socket.example",
+      "gitBlob": "65fbb3479e406e9cc000bc7ae8471938133d1f89",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-pdf-pilot-intake@.service.example",
+      "gitBlob": "de85aa2114c381c847ebb19fe6c16735bba00fd2",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-pdf-pilot.socket.example",
+      "gitBlob": "1f44205528ddb0170dfc2c966c2e1933ebcc57f5",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-pdf-pilot@.service.example",
+      "gitBlob": "17d8833d033ca67f4fc86067900c02e5b7846022",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail-private-oauth-smoke.py",
+      "gitBlob": "78ab4ac7b981a0c493bba83057127957797034d8",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail_admin_identity.py",
+      "gitBlob": "2267f98671b4d539050ac3ca650142fed7280339",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/mail_prepare_scope.py",
+      "gitBlob": "1fdef75ad2016eea202fbfa1942b47b737663066",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/outbox.conf.example",
+      "gitBlob": "6ef4c78343aaee8814847ea485390db9323645eb",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-crm-prepare-diagnostic.sh",
+      "gitBlob": "6ef9c05c31b3f80df5d399c1ce61e4ed7026213e",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-crm-prepare-install.sh",
+      "gitBlob": "6c28044d5a3f7989ae727fb2e68efc83a96c69b4",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-identity-backup.sh",
+      "gitBlob": "115554d1535f28cb16ac6cc4c78a0b7a9247bd04",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-keycloak-admin-recovery.sh",
+      "gitBlob": "21fff7d516b710e125e7bd1121f512b475ec649a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-admin-cleanup.py",
+      "gitBlob": "02bc82669858aa332520118ac3070b032dec2b1a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-commercial-capture-pilot.sh",
+      "gitBlob": "ea089f5c9debd99c4f295e764fb7327748f643cb",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-commercial-pdf-pilot.sh",
+      "gitBlob": "aa5cb3eca63455102d1389a5ff88c20c2d98e5e7",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-commercial-permanent-activate.sh",
+      "gitBlob": "64554ad0f9eb271d3827892e1cb57b82a35414e2",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-commercial-permanent-stage.sh",
+      "gitBlob": "810b698bf3589324885c31fdfa423c61da2a1c3c",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-commercial-reference-inspection.sh",
+      "gitBlob": "0330b5244f5f53ef9983bc362a7a5aff1cf25f19",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-commercial-reference-stable.sh",
+      "gitBlob": "d14c55839384b18d4937a5c35259d3175d5ac636",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-consent-install.sh",
+      "gitBlob": "2b4966d726fe3d3a4cb51b55dd5fef4e6ada786f",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-approval-enable.sh",
+      "gitBlob": "f25e6f31d4eef314924a37e53b36db37648a3aa9",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-approval-lab.sh",
+      "gitBlob": "24a838513c44efe1d98d5f11a634ef571a5d1af7",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-broker-boundary.sh",
+      "gitBlob": "1e104113697fc372777dee2f17891a87c2c1002c",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-broker-stage.sh",
+      "gitBlob": "cefbd5dfdef9efeb086f66905f09a999524c2569",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-browser-upgrade.sh",
+      "gitBlob": "9d7e3490a00987ab72bf4ccca8dd3ac75afee154",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-edge-diagnostic.sh",
+      "gitBlob": "83ffbbb93987976f4c7be79945a4f12cfd9605ef",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-edge-preflight.sh",
+      "gitBlob": "d90ac3f37bfed71388000df5f303cc1cb45e62fa",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-edge-restricted.sh",
+      "gitBlob": "e5a6436a585da8c9ac7be5cdbb1a123ef5dd16f3",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-live-readonly.sh",
+      "gitBlob": "b46aa2188aadd80e8c77f3cd77bfa4c30b379f5b",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-phase16-activate.sh",
+      "gitBlob": "e8c90bfa139108f9c646f40bc81e971b08490a00",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-phase16-stage.sh",
+      "gitBlob": "e87370f9a29d474429f2685b181c537e2cdafb63",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-private-install.sh",
+      "gitBlob": "4181a5537c8777619d12bb2eb854873b872542dc",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-owner-private-recover.sh",
+      "gitBlob": "d6742b5993c2ddc59a28c9ec7c5bca248a7ea928",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-pdf-channel-preflight.sh",
+      "gitBlob": "7e2ed9dcb0c49f5dde9b73573bc3f430d66ee644",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-pdf-channel-synthetic.sh",
+      "gitBlob": "b9d2a8991ab6212d2d5e43f06c729387212b52e7",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-pdf-metadata-pilot.sh",
+      "gitBlob": "ff5b565c937401ae37e0f56ba7df759ff7a263be",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-pdf-pilot.sh",
+      "gitBlob": "023e6dc62fb488aefd14ae9339f68251e0ba7359",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-pdf-receipts-install.sh",
+      "gitBlob": "3190431887c8eec42dc27b3a8140685dc8878a71",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-pdf-reference-pilot.sh",
+      "gitBlob": "311295c4834a2b93c834485f553ee59b4790f812",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-pdf-reference-preflight.sh",
+      "gitBlob": "d5d237347e854e983c178b0259235618f5034b01",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-pdf-reference-stage.sh",
+      "gitBlob": "e9d8c4aa0e3eb48f148bce2b7e6de0504aadbe2a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-pdf-sandbox-fixture-lab.sh",
+      "gitBlob": "1379f9c70e0d2cff6c18165e2587917d86166ce3",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-pdf-sandbox-lab.sh",
+      "gitBlob": "370336c749024bb770d0de452ac012048f263ce1",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-prepare-gateway-install.sh",
+      "gitBlob": "7033cf1c0cdcf41fa476d0cfa5a2ec2ab6c2dc38",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-mail-prepare-scope.py",
+      "gitBlob": "ef673b445ff39384373cc8faf1d27e9a1c386f75",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-oauth-edge-check.sh",
+      "gitBlob": "a299d73c0d51846883d72a12246b1ebcc62f5962",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-oauth-preflight.sh",
+      "gitBlob": "6c9d3a131cd716c3a0b857d974c4d42dafa1dd20",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner-approval-boundary-probe.py",
+      "gitBlob": "a16221e24dbf74b9d0b63d4cbf376b6989481589",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner-approval-broker.py",
+      "gitBlob": "87ec058e3fb9bdc0d5ab0ca59d0a48a47af0083d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner-approval-lab-guard.py",
+      "gitBlob": "f33196119e01753570588d578e040e1a1f4eb405",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner-approval-lab.ts",
+      "gitBlob": "e23f58dda0a4c0eb7bd8e3c7f116bfd66da2cb36",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner-approval-production-guard.py",
+      "gitBlob": "b0b59d04764d18565698b76257651057e105a0b8",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner-attachment-approval-broker.py",
+      "gitBlob": "61e9091d47c64f50f04f869ce5a488015a31b83b",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner-browser-lab.mjs",
+      "gitBlob": "375a78e256c0b6e93842deb2417c8eb3f5fc58a5",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner-live-readonly-guard.py",
+      "gitBlob": "d57b3c0bdc58b3382c18321ecd0964870d3deca3",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner-live-readonly-probe.ts",
+      "gitBlob": "57b0162208d364b765edce5273ccb23f3c65078c",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner-reviewed-dispatch-broker.py",
+      "gitBlob": "7989536121c9e07a2498ac3f12889fe4b51f2d61",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner-reviewed-dispatch-worker.ts",
+      "gitBlob": "04418a6c1a4353023c970b1d8cef75cb8eaefc52",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner_edge_approve.py",
+      "gitBlob": "ff130cf3f97cdbd73d14c59c3b0a45734b109e04",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner_edge_candidate.py",
+      "gitBlob": "1e8292199902aff6d8bcc70d6f28f7a75dfb2a82",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner_edge_commercial_storage.py",
+      "gitBlob": "4a9752b83ea1f2705361a2e8917592ecedbefb2c",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner_edge_diagnostic.py",
+      "gitBlob": "1223a48782acdc51b11360a4c9d7a4c36a5b36a9",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner_edge_restricted.py",
+      "gitBlob": "4234dfaa9aa3ebe54eebcbad5edce7a7a527ad94",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-channel-cancel-lab.py",
+      "gitBlob": "2a4125e124483f05831f1ec96840df7b840348ad",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-digest-broker.py",
+      "gitBlob": "81983305155b0370b3dce7eeee65dbc68abe0aec",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-digest-lab.py",
+      "gitBlob": "7e837bb52e984d2b0bdc1649671614f17d9caf77",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-digest-lab.ts",
+      "gitBlob": "3cc5e61edb65456f905b3e5c9257a388a9d14a06",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-digest-sandbox-fixture-probe.py",
+      "gitBlob": "5c24aecabb780b41b12df7661581d7ea219087ac",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-digest-sandbox-probe.py",
+      "gitBlob": "c625eccca7341aa7296af437edd42bee007198e2",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-digest-worker.ts",
+      "gitBlob": "04ab37b06a1ebc7939871b8fb52d03652e55094a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-epoch-sandbox-ci.py",
+      "gitBlob": "39b85f26f27d3e3e07d5bdd62caa0b3853ace349",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-epoch-synthetic-broker.py",
+      "gitBlob": "c066182cc428a22624c98e56fde6fca564af63d1",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-intake-peer-ci.py",
+      "gitBlob": "f3e1b8b5d870cf5f6000a03a52f7dfcb5a173429",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-pilot-broker.py",
+      "gitBlob": "11eb3825e1e925ff1918ce2bc56c9bcf2af9a7f7",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-pilot-intake-peer.py",
+      "gitBlob": "db072021370175991b6474b641fe0d8e54e27a37",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-pilot-worker.ts",
+      "gitBlob": "4a6cd73a77ec09275969f3fa5765887e1481088d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-separated-channel-ci.py",
+      "gitBlob": "fa7bf1112ede21437cf4dae38c89a35776890aea",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/pdf-separated-isolation-ci.py",
+      "gitBlob": "30c02467f905152a785a50f59034d88048ae57a2",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/preflight.sh",
+      "gitBlob": "555ffbcd8be0fd4def3d48726a551efd4bffd986",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/prepare-mail-realm.py",
+      "gitBlob": "f0549c55096896fa0a1b71c0fb13a900b1705b92",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/publish-owner-approval.ts",
+      "gitBlob": "6d5968a43447091f98e4bc6f56b1b1a8e67a7c1a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/publish-owner-attachment-approval.ts",
+      "gitBlob": "67d6f487072d2bc87ab7be35f22f4985d3e12bcf",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/reconcile-owner-approval.ts",
+      "gitBlob": "9902673d39bbe43ea439cd9333ac861d8edfdfca",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/render-commercial-pdf-permanent.py",
+      "gitBlob": "61595a8c357d73da73dd4e99f06e75a9a6438d23",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/suppress-recipient.ts",
+      "gitBlob": "63d37e624cf9ea1294fe1cbe08827f42a03f52f5",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_commercial_pdf_bpf_query.py",
+      "gitBlob": "4b8c48f9f08d8d58242e2f7081c5ed363fad9fa4",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_commercial_pdf_dns_review.py",
+      "gitBlob": "64168ea8859583e65fe393b7536a9302bf847396",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_commercial_pdf_permanent_broker.py",
+      "gitBlob": "ed570c29b3b86bd1a21d4cedd07998d7498f31e7",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_commercial_pdf_storage_broker.py",
+      "gitBlob": "41daf6701442256270a1c0a65af659417161fe13",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_commercial_pdf_storage_leaf.py",
+      "gitBlob": "e30f05faf498f4a67036e310f5c24ed49c96d7c2",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_commercial_pdf_storage_lock.py",
+      "gitBlob": "c80148ffb508a9a17f6f51f97671b09d4397e421",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_mail_admin_identity.py",
+      "gitBlob": "9840611fda0fdbf0a45be5896186b73694810f4b",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_owner_approval_broker.py",
+      "gitBlob": "9476b9d7a307efcbd933822c71234396f5fdb52a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_owner_edge_approve.py",
+      "gitBlob": "39d5c1b01def45c6e16239595e882710c8026a0a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_owner_edge_candidate.py",
+      "gitBlob": "e459464513457e82d84c12f4ba4a3ee30e8af758",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_owner_edge_commercial_storage.py",
+      "gitBlob": "74fea077f8ba2dc051526231f040da0ba81a4701",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_owner_edge_diagnostic.py",
+      "gitBlob": "f0de6580776fdb72cf0ca20cdca23111b1a140b5",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_owner_edge_restricted.py",
+      "gitBlob": "d0821be5ed26efbb487807b219936288582854d7",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_pdf_channel_cancel.py",
+      "gitBlob": "f519db217b72069f0d23d7ff5a340ec0a5b1351d",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_pdf_digest_broker.py",
+      "gitBlob": "fbf65bb8dfffce7df75bb6d3223c99d106f306c0",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/test_pdf_epoch_synthetic_broker.py",
+      "gitBlob": "de77f05f19827ceff7947c68c2d4574fa3a4c85f",
+      "mode": "100644"
+    },
+    {
+      "path": "package-lock.json",
+      "gitBlob": "05a6b7f8ce5fd935a478db02251757fe887038d6",
+      "mode": "100644"
+    },
+    {
+      "path": "package.json",
+      "gitBlob": "26a9696ee394146f9893242ffc1e97325803ad6a",
+      "mode": "100644"
+    },
+    {
+      "path": "src/chatgpt-pdf-download.ts",
+      "gitBlob": "8152be44d837db6a4850efb07ba6641b08957e08",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-capture-tool.ts",
+      "gitBlob": "85bf135188e22d6b0ba2797fc91a17385c14b57a",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-captured-flow.ts",
+      "gitBlob": "ef073164669c92f97ba8dabf1b077dca4c913240",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-consent.ts",
+      "gitBlob": "8fc9215e1d3e1faf2451558f264adf09f99563bc",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-destination-review.ts",
+      "gitBlob": "6666a238ba601b74e19e492eb68a608609f9f6c5",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-draft-reader.ts",
+      "gitBlob": "5015a03ae39affc07659becbd5656a98273e338f",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-dynamic-flow.ts",
+      "gitBlob": "41f0a18fb683358787f866d9e891443d95fafaaa",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-intake-socket.ts",
+      "gitBlob": "b9bcf52ef0246cb484af75c7e090fc19cf782f0d",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-intake-tool.ts",
+      "gitBlob": "5b481ace25db4c73ccd3825e8f49502bc192c8ec",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-intake.ts",
+      "gitBlob": "338c06f8202a05d897c30b5e6a7c360271c3045b",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-job-lifecycle.ts",
+      "gitBlob": "2bf1204887626e1611c1ee84117e486d170b6412",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-owner-destination.ts",
+      "gitBlob": "caab28d8143cddf2ed4800baf9df78f51c51d5c7",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-permanent-client.ts",
+      "gitBlob": "b805c7cb4351663fe4530be6952f09a4eaefdeed",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-permanent-lifecycle.ts",
+      "gitBlob": "0355472f96199ce6cfb16ddfb1763ff999f0b857",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-private-handoff.ts",
+      "gitBlob": "12da43906d8b0cdf5a31a561583cf94fdc4f3ad5",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-private-provisioner.ts",
+      "gitBlob": "d44bffc0ef31a57447e414381d21bdff693d2fac",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-provision-journal.ts",
+      "gitBlob": "83f46fed1d2fb6cf65e7f76ca539b8390de4991d",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-reusable-owner.ts",
+      "gitBlob": "ac5de62147d8f9c86459991f7ee2d083e0b35c01",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-stage.ts",
+      "gitBlob": "87691b2b4b015ff7e011a48f1f699d8ef8a6ff25",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-storage-channel.ts",
+      "gitBlob": "c15da7a4c8661339a63dd28150835e1fc9c67b65",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-storage-flow.ts",
+      "gitBlob": "bdb0a812fc8e482610a20ae8b12390f69fcbd95c",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-storage-permit.ts",
+      "gitBlob": "70dd2115f8b93a68788fe90f75bb0408d83689c6",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-synthetic-draft.ts",
+      "gitBlob": "720e0dbc293d620a82ffbc7dc7b320eb0256a39c",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-systemd-preflight.ts",
+      "gitBlob": "bf4b6fb81a66a4db7925dcd0334d9360ce5e3769",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-worker-job.ts",
+      "gitBlob": "7865eecb97bdb218ea8c925ee44e12420534844f",
+      "mode": "100644"
+    },
+    {
+      "path": "src/commercial-pdf-worker.ts",
+      "gitBlob": "8e38d9aade514c0070cab2cd7f2cf25cd5fa78f8",
+      "mode": "100644"
+    },
+    {
+      "path": "src/config.ts",
+      "gitBlob": "ea3655dfda9dc14fe3f9086c4c41180b64c71863",
+      "mode": "100644"
+    },
+    {
+      "path": "src/contact-preflight.ts",
+      "gitBlob": "74000d97695a6455bd2583b87a2e68ce994f6517",
+      "mode": "100644"
+    },
+    {
+      "path": "src/crm-prepare-client.ts",
+      "gitBlob": "83fd9ae4e498e7dab54ac5af97fc158985c60373",
+      "mode": "100644"
+    },
+    {
+      "path": "src/crm-prepare-tool.ts",
+      "gitBlob": "6fc756db34c25327f0061f75f835a8bce79ff632",
+      "mode": "100644"
+    },
+    {
+      "path": "src/http-server.ts",
+      "gitBlob": "39ede85b0bbd4f336d7b429070028e44ab09530b",
+      "mode": "100644"
+    },
+    {
+      "path": "src/http.ts",
+      "gitBlob": "932e884e9776edb6b07a8d5451e70aaa0bfba9e5",
+      "mode": "100644"
+    },
+    {
+      "path": "src/inbox.ts",
+      "gitBlob": "aaa95e00ccba3ef4d432be8744ac0450f852356b",
+      "mode": "100644"
+    },
+    {
+      "path": "src/index.ts",
+      "gitBlob": "be3f4696c1fd9493d3d21feb99bf7097874a535c",
+      "mode": "100644"
+    },
+    {
+      "path": "src/internal-smtp-test.ts",
+      "gitBlob": "48fce3fc25cedb6041060f8a536c2494d4a7d167",
+      "mode": "100644"
+    },
+    {
+      "path": "src/ledger-read-broker.ts",
+      "gitBlob": "1f165340af04d133e1cdef383b573b12de64ad1a",
+      "mode": "100644"
+    },
+    {
+      "path": "src/ledger-read-client.ts",
+      "gitBlob": "25be0e66f755a290a3f7283c9144a5532b8b3d4f",
+      "mode": "100644"
+    },
+    {
+      "path": "src/ledger-read-query.ts",
+      "gitBlob": "d54bc79de6c223558452b455cc7caf98c768c414",
+      "mode": "100644"
+    },
+    {
+      "path": "src/ledger-read-tools.ts",
+      "gitBlob": "22b30cb4c4b1544247bd8262e3cbb2702d9c5d80",
+      "mode": "100644"
+    },
+    {
+      "path": "src/ledger-read-transport.ts",
+      "gitBlob": "b64f221c08d50e98dfdba55d30a699eb1d5cba7d",
+      "mode": "100644"
+    },
+    {
+      "path": "src/ledger-read-worker.ts",
+      "gitBlob": "ee4900df00a0455862081101b2c05b16d6b6bc8b",
+      "mode": "100644"
+    },
+    {
+      "path": "src/ledger-wal-keeper.ts",
+      "gitBlob": "f20a06e83a63e0a88fe01c7cdfa55e8590d0a82b",
+      "mode": "100644"
+    },
+    {
+      "path": "src/mailbox-read-broker.ts",
+      "gitBlob": "7955020b67f39914e69fe4ea164e33c5db67c823",
+      "mode": "100644"
+    },
+    {
+      "path": "src/mailbox-read-client.ts",
+      "gitBlob": "4532f771ee758ae671336903ae82ffeb5dfb6ef8",
+      "mode": "100644"
+    },
+    {
+      "path": "src/mailbox-read-tools.ts",
+      "gitBlob": "cccb652bbf94e5a1c024f5f218340955368e02ec",
+      "mode": "100644"
+    },
+    {
+      "path": "src/mailbox-read-worker.ts",
+      "gitBlob": "4337f3f16acd1031b4e5522093c98edca5399cf8",
+      "mode": "100644"
+    },
+    {
+      "path": "src/oauth-authorization-entry.ts",
+      "gitBlob": "62ecd41f5954b9ffbe1856873a0b8af9ffe66bf9",
+      "mode": "100644"
+    },
+    {
+      "path": "src/oauth-connection-trace.ts",
+      "gitBlob": "ef172ceb08181c60715830a92e2013cbef2d6c26",
+      "mode": "100644"
+    },
+    {
+      "path": "src/oauth-gateway-routing.ts",
+      "gitBlob": "5de3438a668d018e55c676cd9c7df9d4f40688d8",
+      "mode": "100644"
+    },
+    {
+      "path": "src/oauth-gateway.ts",
+      "gitBlob": "c1544cdbcd4a66be4059fb3ab3ede19f0252defb",
+      "mode": "100644"
+    },
+    {
+      "path": "src/oauth-introspection.ts",
+      "gitBlob": "743ee52fc1e08c2ce9c699c3841b7c16f9d4e8d0",
+      "mode": "100644"
+    },
+    {
+      "path": "src/oauth-resource.ts",
+      "gitBlob": "ba1e6bc4e59d16372b7f8baf0c90ff26e758de57",
+      "mode": "100644"
+    },
+    {
+      "path": "src/oauth-scopes.ts",
+      "gitBlob": "4312b6e67c04d7e388f069242a1f008e1d26e45e",
+      "mode": "100644"
+    },
+    {
+      "path": "src/oauth-status-lab.ts",
+      "gitBlob": "c27519037dcffa0565a0e997a3d40ee6eb22cd3e",
+      "mode": "100644"
+    },
+    {
+      "path": "src/outbox.ts",
+      "gitBlob": "4e44fbd993cc8f0665773bd360cc47534bd9da97",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-approval-client.ts",
+      "gitBlob": "5ae0401e3f3bff19329c4a55ef9b1cd5131d1f18",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-approval-publisher.ts",
+      "gitBlob": "a8fcfb5929fea327a38cb784cfcb7e69b9f0bfe0",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-approval-reconciliation.ts",
+      "gitBlob": "457317ad1448ed4d4f1eee14fa88db05a58f2b32",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-attachment-approval.ts",
+      "gitBlob": "907dbff2f95727498b2cb4313d82dfc3e053feef",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-attachment-publisher.ts",
+      "gitBlob": "02711c8f2b78d4d523e564acd6e535c675e36b34",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-credential.ts",
+      "gitBlob": "2ae0625a1c431a7bd43733d53f813eb6b9ffbbdb",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-dispatch-client.ts",
+      "gitBlob": "5b8f7c010e740cfe56ca781beadb6fd4710e2549",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-dispatch-plans.ts",
+      "gitBlob": "b6ff12044e2966f4d2fa0483c14e3f2fc7c0e2ac",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-dispatch-recovery.ts",
+      "gitBlob": "70a2acbfd1032d61c4753bfd2d633c938720dbea",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-draft-reader.ts",
+      "gitBlob": "5f15b52ee8916bd72427a9bd1455843ea89d2cab",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-draft-worker.ts",
+      "gitBlob": "1f0c4b36e9e23fd9adf81c707b2caafb9fbd1229",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-ingress.ts",
+      "gitBlob": "bb8dd40d35c6d641ef9e67c9801b9e2361e2704b",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-login-budget.ts",
+      "gitBlob": "feff98036627c647cbc636475c4a2ee28611711e",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-review-http.ts",
+      "gitBlob": "cd9c73beb0ca39209349a4f322ed49d3342de1ba",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-review-plans.ts",
+      "gitBlob": "060a508321543b642e30db28659d67efa2a07638",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-review-session.ts",
+      "gitBlob": "de8217aa99e72c77db6b3bba025d3913f2ff43eb",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-review-ui.ts",
+      "gitBlob": "2f9d53070de3886dbc5c8f9e17040771cd225282",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-review-worker.ts",
+      "gitBlob": "d2143db314e916a4f840975c907774ad205e9b2f",
+      "mode": "100644"
+    },
+    {
+      "path": "src/owner-reviewed-dispatch.ts",
+      "gitBlob": "fad0aeed0a43804bb78dfac2fc6d35e4788879ba",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-digest-client.ts",
+      "gitBlob": "0f340a85b9e0e650390dc8deeafcce2c5ba97f9a",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-digest-protocol.ts",
+      "gitBlob": "5bb63b2346fc851d0fb5d19fef09aa38afda7d8e",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-durable-review-lab.ts",
+      "gitBlob": "ab77010eea0886a6830d0ec2dc9033529b9121ad",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-epoch-fenced-lab.ts",
+      "gitBlob": "035e0a9c1d5ebd75d2d9c2033da3745ccb4dbcd8",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-intake-socket-lab.ts",
+      "gitBlob": "6117d560172a5cc87ac60611fc17f03af7832e8f",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-offline-review-lab.ts",
+      "gitBlob": "8566900b64f0a7ec18d6d8d27886834648422f7c",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-owner-pilot.ts",
+      "gitBlob": "8de72d4f128869be250d91d6364d4bf2d60f3135",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-owner-review-lab.ts",
+      "gitBlob": "7a1c68d553c6adbe2ae54d9b676ec8f321e9f16b",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-pilot-dispatch.ts",
+      "gitBlob": "241e24b31ef9ba1ef03ac933a3b3dc7c90db0da0",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-pilot-intake-socket.ts",
+      "gitBlob": "57735aa74a395b01af72999ef2ad5a4e6c7fc9aa",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-pilot-intake.ts",
+      "gitBlob": "4fcc87b26fe60e25772dc212993ed87b896c2a3e",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-pilot-owner-credential.ts",
+      "gitBlob": "47876f625336a3a16824a71d8f03bee148b11b73",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-pilot-protocol.ts",
+      "gitBlob": "59b162d6e2fbaa8abb09e46815848bdced78ed29",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-pilot-receipts.ts",
+      "gitBlob": "1702e4d6c33460567ddb09f3427f3e152c3e541b",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-receipt-tool.ts",
+      "gitBlob": "1b9f6e4a03267849c97bb60a562ddaed4848b9cd",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-reference-intake-lab.ts",
+      "gitBlob": "c8d38bf546e30c4becba48c33ac3b165065e3d70",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-reference-metadata-lab.ts",
+      "gitBlob": "81733473dd7abc8b0fd6fc9d89c6707dc4735dbf",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-reference-only.ts",
+      "gitBlob": "7a317f3a02eece96565f14be12a22c9638e44a7b",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-reference-tool.ts",
+      "gitBlob": "f0418051d68b069ced78055d3bbfec16b9d224d6",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-reply-collector.ts",
+      "gitBlob": "6652dfc07bc4366703e08d239d5801f66a0062f7",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-separated-socket-lab.ts",
+      "gitBlob": "b2e2bb531e5936b1c790326194659b9a7763764d",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-separated-worker-lab.ts",
+      "gitBlob": "aa53274b6f9424c686fd3f2b26b64461205d750a",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-separated-worker-protocol.ts",
+      "gitBlob": "fae6fdb628a55a5f44c4c129cd537411277a5dcf",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-synthetic-integration-lab.ts",
+      "gitBlob": "6f8aa6969228053690deb982cd24ffaac277ad2a",
+      "mode": "100644"
+    },
+    {
+      "path": "src/pdf-synthetic-transport-lab.ts",
+      "gitBlob": "53d59ed599a228be95ec77a320db0ff2f70d196d",
+      "mode": "100644"
+    },
+    {
+      "path": "src/probe.ts",
+      "gitBlob": "65a0ff26742a75c14c4f8a0b5fcdbe3d77c9de9f",
+      "mode": "100644"
+    },
+    {
+      "path": "src/remote-http.ts",
+      "gitBlob": "c2590f690f766e17ad4f34031ac0a4ae606e836a",
+      "mode": "100644"
+    },
+    {
+      "path": "src/reviewed-send.ts",
+      "gitBlob": "4ee54636bc7d4a9ccc4f2b2981e6d1cd5ed5514b",
+      "mode": "100644"
+    },
+    {
+      "path": "src/send.ts",
+      "gitBlob": "d60d970a1135c8b3fc1f19171bafdf3e82e0bb3e",
+      "mode": "100644"
+    },
+    {
+      "path": "src/server.ts",
+      "gitBlob": "d0012106292ebe3ab193849b8d6f6b72a23a3cfb",
+      "mode": "100644"
+    }
+  ]
+}
