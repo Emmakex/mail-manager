@@ -5,7 +5,7 @@ import {request} from 'node:https';
 import {isIP,BlockList} from 'node:net';
 import {checkServerIdentity} from 'node:tls';
 import {sha256} from './reviewed-send.ts';
-import {collectPdfReply} from './pdf-reply-collector.ts';
+import {collectPdfReply,type PdfReplyProgress} from './pdf-reply-collector.ts';
 export {collectPdfReply} from './pdf-reply-collector.ts';
 const blocked=new BlockList();
 for(const [ip,prefix] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.0.2.0',24],['192.88.99.0',24],['192.168.0.0',16],['198.18.0.0',15],['198.51.100.0',24],['203.0.113.0',24],['224.0.0.0',3]] as const)blocked.addSubnet(ip,prefix,'ipv4');
@@ -24,6 +24,7 @@ export function reviewedPdfTarget(raw:string,host:string){
   if(u.hostname!==host)throw denied();
   return u;
 }
+export type PdfDownloadProgress=PdfReplyProgress|'download-target'|'download-address'|'download-connect'|'download-digest';
 export type PdfDownloadPermit=Readonly<{host:string;expiresAt:number}>;
 export function activePdfPermit(raw:unknown,now=Date.now()):PdfDownloadPermit{
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw denied();
@@ -71,7 +72,8 @@ function nodeTransport():PdfTransport{
 }
 // Transport-level controls, not proof of authorization or provider provenance.
 // An authorized consumer must supply the revocation signal and independent digest.
-export async function retrievePdfWithTransport(raw:string,permit:PdfDownloadPermit,declaredMime:string|undefined,transport:PdfTransport,external?:AbortSignal,expectedSha256?:string,clock:()=>number=Date.now){
+export async function retrievePdfWithTransport(raw:string,permit:PdfDownloadPermit,declaredMime:string|undefined,transport:PdfTransport,external?:AbortSignal,expectedSha256?:string,clock:()=>number=Date.now,progress:(phase:PdfDownloadProgress)=>void=()=>{}){
+  progress('download-target');
   const p=activePdfPermit(permit,clock()),u=reviewedPdfTarget(raw,p.host);
   if(declaredMime!==undefined&&declaredMime!=='application/pdf')throw denied();
   if(expectedSha256!==undefined&&!/^[a-f0-9]{64}$/.test(expectedSha256))throw denied();
@@ -90,12 +92,15 @@ export async function retrievePdfWithTransport(raw:string,permit:PdfDownloadPerm
   let close:(()=>void)|undefined,bytes:Buffer|undefined,success=false;
   try{
     check();
+    progress('download-address');
     const addresses=await transport.resolve4(u.hostname,controller.signal);
     check();
     if(!Array.isArray(addresses)||!addresses.length||addresses.length>32||addresses.some(a=>!publicPdfIpv4(a)))throw denied();
+    progress('download-connect');
     const opened=await transport.open(Object.freeze({address:addresses[0],host:u.hostname,path:u.pathname+u.search}),controller.signal);
     close=opened.close;check();
-    bytes=await collectPdfReply(opened.reply,check);
+    bytes=await collectPdfReply(opened.reply,check,progress);
+    progress('download-digest');
     check();
     const hash=sha256(bytes);
     if(expectedSha256!==undefined&&hash!==expectedSha256)throw denied();
@@ -115,8 +120,8 @@ export async function retrieveChatGPTPdf(raw:string,permit:PdfDownloadPermit,dec
 
 // One-shot pilot uses an independently reviewed public IPv4 address, not runtime DNS.
 // TLS still verifies the exact original hostname; the unit must restrict IP egress.
-export async function retrieveChatGPTPdfPinned(raw:string,permit:PdfDownloadPermit,address:string,expectedSha256:string,signal?:AbortSignal){
+export async function retrieveChatGPTPdfPinned(raw:string,permit:PdfDownloadPermit,address:string,expectedSha256:string,signal?:AbortSignal,progress?:(phase:PdfDownloadProgress)=>void){
   if(!publicPdfIpv4(address)||!/^[a-f0-9]{64}$/.test(expectedSha256))throw denied();
   const transport=nodeTransport();
-  return retrievePdfWithTransport(raw,permit,'application/pdf',{resolve4:async()=>[address],open:transport.open},signal,expectedSha256);
+  return retrievePdfWithTransport(raw,permit,'application/pdf',{resolve4:async()=>[address],open:transport.open},signal,expectedSha256,Date.now,progress);
 }

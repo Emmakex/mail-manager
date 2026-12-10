@@ -33,6 +33,7 @@ test('owner decision to independent one-use worker, exact PDF and durable result
     const result=await dispatchCommercialStorage(consent,input,reference,token,key,dispatch,()=>now);
     assert.equal(result.attachmentStored,true);assert.equal(result.approvalCreated,false);assert.equal(result.sent,false);assert.equal(loads,1);
     assert.deepEqual(worker.receipt(input.binding.reviewId),{state:'stored',receipt:result});
+    assert.equal(workerDb.prepare('SELECT phase FROM commercial_pdf_worker_progress WHERE review_id=?').get(input.binding.reviewId)?.phase,'stored');
     assert.ok(captured);const saved=captured;
     await assert.rejects(worker.execute({...saved,mac:'0'.repeat(64)},()=>true));
     await assert.rejects(worker.execute({...saved,payload:{...saved.payload,reference:'other'}},()=>true));
@@ -60,5 +61,6 @@ test('failed or corrupted worker transfer is uncertain and cannot be replayed',a
     assert.ok(captured);await assert.rejects(worker.execute(captured,()=>true));
     await assert.rejects(dispatchCommercialStorage(consent,input,reference,token,key,dispatch,()=>now));
     assert.equal(loads,1);assert.equal(stages,0);
+    assert.equal(workerDb.prepare('SELECT phase FROM commercial_pdf_worker_progress WHERE review_id=?').get(input.binding.reviewId)?.phase,'validate-pdf');
   }finally{ownerDb.close();workerDb.close();}
 });

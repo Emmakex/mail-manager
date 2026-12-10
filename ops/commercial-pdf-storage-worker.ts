@@ -55,13 +55,14 @@ async function main(){
     const request=json(readBounded(0,16384)),db=openState(uid);
     try{
       const worker=new CommercialStorageWorker(db,key,createOwnerDraftClient(DRAFT_SOCKET),
-        async(reference,binding,deadline,active)=>{
+        async(reference,binding,deadline,active,progress)=>{
           const p=checkCommercialStorageConfig(permit,reference,binding,deadline);
           const controller=new AbortController();
           const timer=setInterval(()=>{try{if(!active()||Date.now()>=deadline)controller.abort();}catch{controller.abort();}},25);
           try{
             if(!active())throw deny();
-            const r=await retrieveChatGPTPdfPinned(reference,{host:p.host,expiresAt:deadline},p.address,binding.attachment.sha256,controller.signal);
+            const r=await retrieveChatGPTPdfPinned(reference,{host:p.host,expiresAt:deadline},p.address,binding.attachment.sha256,controller.signal,progress);
+            progress('download-size');
             if(!active()||controller.signal.aborted||Date.now()>=deadline||r.size!==binding.attachment.size){r.bytes.fill(0);throw deny();}
             return r.bytes;
           }finally{clearInterval(timer);controller.abort();}

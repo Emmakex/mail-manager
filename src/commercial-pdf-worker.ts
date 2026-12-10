@@ -9,6 +9,7 @@ import type {CommercialPdfConsent} from './commercial-pdf-consent.ts';
 import {commercialPdfBindingSchema,type CommercialPdfBinding} from './commercial-pdf-stage.ts';
 import type {OwnerDraftReader} from './owner-review-plans.ts';
 import {validatePdf} from './reviewed-send.ts';
+import type {PdfDownloadProgress} from './chatgpt-pdf-download.ts';
 const hex=z.string().regex(/^[a-f0-9]{64}$/);
 const referenceSchema=z.string().min(1).max(8192).refine(v=>!/[\x00-\x1f\x7f]/.test(v));
 const payloadSchema=z.strictObject({purpose:z.literal('commercial-pdf-worker-v1'),binding:commercialPdfBindingSchema,
@@ -57,7 +58,8 @@ export async function dispatchCommercialStorage(consent:CommercialPdfConsent,raw
   checkTime(payload,clock(),grant.active);
   return exactReceipt(response,payload.binding);
 }
-type Load=(reference:string,binding:CommercialPdfBinding,deadline:number,active:()=>boolean)=>Promise<Buffer>;
+type WorkerProgress=PdfDownloadProgress|'claimed'|'permit'|'download-size'|'validate-pdf'|'fresh-draft'|'stage-package'|'persist-receipt'|'stored';
+type Load=(reference:string,binding:CommercialPdfBinding,deadline:number,active:()=>boolean,progress:(phase:WorkerProgress)=>void)=>Promise<Buffer>;
 type Stage=(binding:CommercialPdfBinding,bytes:Buffer,now:number)=>unknown;
 // This independent worker state belongs to a distinct storage identity. The
 // private channel is not implemented here. HMAC authenticates the exact request,
@@ -73,7 +75,7 @@ export class CommercialStorageWorker{
   constructor(db:DatabaseSync,key:Buffer,read:OwnerDraftReader,load:Load,stage:Stage,clock=Date.now){
     if(!Buffer.isBuffer(key)||key.length!==32)throw deny();
     this.#db=db;this.#key=Buffer.from(key);this.#read=read;this.#load=load;this.#stage=stage;this.#clock=clock;
-    db.exec("PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS commercial_pdf_worker_receipts(review_id TEXT PRIMARY KEY, commitment TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('claimed','stored')), receipt TEXT, updated_at INTEGER NOT NULL);");
+    db.exec("PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS commercial_pdf_worker_receipts(review_id TEXT PRIMARY KEY, commitment TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('claimed','stored')), receipt TEXT, updated_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS commercial_pdf_worker_progress(review_id TEXT PRIMARY KEY, phase TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;");
   }
   async execute(raw:unknown,active:()=>boolean){
     const req=requestSchema.parse(raw),p=req.payload,b=p.binding;
@@ -90,15 +92,26 @@ export class CommercialStorageWorker{
       // MAC or credential is stored. Claimed without receipt means uncertain.
       const claimed=this.#db.prepare("INSERT INTO commercial_pdf_worker_receipts VALUES(?,?,'claimed',NULL,?) ON CONFLICT DO NOTHING").run(b.reviewId,committed,this.#clock());
       if(claimed.changes!==1)throw deny();
-      check();
-      bytes=await this.#load(p.reference,structuredClone(b),p.deadline,active);
+      // Persist fixed phase names only. A crash or rejected transfer retains
+      // the last reached checkpoint without exposing a URL, bytes or errors.
+      const progress=(phase:WorkerProgress)=>{
+        this.#db.prepare("INSERT INTO commercial_pdf_worker_progress VALUES(?,?,?) ON CONFLICT(review_id) DO UPDATE SET phase=excluded.phase,updated_at=excluded.updated_at").run(b.reviewId,phase,this.#clock());
+      };
+      progress('claimed');check();
+      progress('permit');
+      bytes=await this.#load(p.reference,structuredClone(b),p.deadline,active,progress);
+      progress('validate-pdf');
       check();if(!Buffer.isBuffer(bytes))throw deny();
       validatePdf(bytes,b.attachment);
-      await fresh();
+      progress('fresh-draft');await fresh();
       check();
+      progress('stage-package');
       const receipt=exactReceipt(this.#stage(structuredClone(b),bytes,this.#clock()),b);
+      progress('persist-receipt');
       const stored=this.#db.prepare("UPDATE commercial_pdf_worker_receipts SET state='stored',receipt=?,updated_at=? WHERE review_id=? AND commitment=? AND state='claimed'").run(JSON.stringify(receipt),this.#clock(),b.reviewId,committed);
       if(stored.changes!==1)throw deny();
+      // Receipt is authoritative even if this advisory checkpoint cannot write.
+      try{progress('stored');}catch{/* stored receipt remains authoritative */}
       return receipt;
     }finally{if(Buffer.isBuffer(bytes))bytes.fill(0);this.#busy=false;}
   }

@@ -33,3 +33,9 @@ test('bounded PDF response collection rejects unsafe or incomplete bytes',async(
     reply(Buffer.from('not pdf %%EOF'))
   ])await assert.rejects(collectPdfReply(r));
 });
+
+test('response rejection records bounded phase without revealing response data',async()=>{
+  for(const [r,expected] of [[reply(pdf,{'content-type':'application/pdf'},403),'download-http-status'],[reply(pdf,{'content-type':'application/octet-stream'}),'download-headers'],[reply(Buffer.from('%PDF-1.7\\nmissing eof')),'download-format']] as const){
+    let last='';await assert.rejects(collectPdfReply(r,()=>{},phase=>{last=phase;}));assert.equal(last,expected);
+  }
+});

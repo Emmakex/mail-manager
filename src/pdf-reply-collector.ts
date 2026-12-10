@@ -3,14 +3,19 @@
 import {MAX_PDF} from './reviewed-send.ts';
 const denied=()=>Error('PDF reference or download rejected');
 type Reply=Readonly<{status:number;headers:Record<string,string|string[]|undefined>;body:AsyncIterable<Uint8Array>}>;
-export async function collectPdfReply(r:Reply,check:()=>void=()=>{}):Promise<Buffer>{
+export type PdfReplyProgress='download-http-status'|'download-headers'|'download-body'|'download-format';
+export async function collectPdfReply(r:Reply,check:()=>void=()=>{},progress:(phase:PdfReplyProgress)=>void=()=>{}):Promise<Buffer>{
   check();
   const h=r.headers,length=h['content-length'];
-  if(r.status!==200||h['content-type']!=='application/pdf'||h['content-range']!==undefined||
+  progress('download-http-status');
+  if(r.status!==200)throw denied();
+  progress('download-headers');
+  if(h['content-type']!=='application/pdf'||h['content-range']!==undefined||
       (h['content-encoding']!==undefined&&h['content-encoding']!=='identity')||
       (length!==undefined&&(typeof length!=='string'||!/^[1-9]\d{0,7}$/.test(length)||Number(length)>MAX_PDF)))throw denied();
   const chunks:Buffer[]=[];let size=0;
   try{
+  progress('download-body');
   for await(const chunk of r.body){
     check();
     if(!(chunk instanceof Uint8Array))throw denied();
@@ -19,6 +24,7 @@ export async function collectPdfReply(r:Reply,check:()=>void=()=>{}):Promise<Buf
   }
   check();
   if(size<5||(length!==undefined&&size!==Number(length)))throw denied();
+  progress('download-format');
   const bytes=Buffer.concat(chunks,size);
   // Format signature and a final EOF marker are basic sanity checks only,
   // not structural PDF validation, malware screening or provenance.
