@@ -32,3 +32,10 @@ class EdgeTests(unittest.TestCase):
         self.assertIn("\tpath /owner/review /owner/logout /owner/pdf-storage-start",out)
         for bad in (src.replace("\tmethod GET","\t\tmethod GET"),src.replace("\tmethod GET","\tmethod GET\n\tpath /unexpected"),src.replace("\tmethod GET","\tmethod POST"),src.replace("\tmethod GET","\tremote_ip 8.8.8.8/32")):
             with self.assertRaises(ValueError):candidate(bad,digest(bad))
+
+    def test_permanent_delta_preserves_peer_and_all_other_routes(self):
+        src=fixture().replace(POST,POST+" /owner/approve")
+        pilot=candidate(src,digest(src))
+        permanent=candidate(src,digest(src),True)
+        self.assertEqual(permanent,pilot.replace(" /owner/pdf-storage-reject\n"," /owner/pdf-storage-reject /owner/pdf-destination-approve\n"))
+        self.assertEqual(permanent.count("remote_ip 8.8.8.8/32"),2)
