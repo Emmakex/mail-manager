@@ -95,8 +95,8 @@ rollback(){
   idle
   if ! cmp -s "$SITE" "$CFG/baseline.caddy";then
     edge_replace "$CFG/approval.caddy" "$CFG/baseline.caddy"
-    edge_reload
   fi
+  edge_reload
   stop_runtime
   if [ "$(systemctl show "$A" -p LoadState --value)" != not-found ];then systemctl stop "$A";fi
   idle
@@ -148,7 +148,18 @@ failure(){
   trap - EXIT INT TERM
   if [ "$rc" != 0 ];then
     set +e
-    (set -Eeuo pipefail;rollback)
+    (set -Eeuo pipefail
+      if absent "$OLD" && absent "$DROP" && absent "$SYS/$A" && absent "$SYS/$AS";then
+        # The old runtime was never replaced. Recover availability without
+        # discarding a review that may have arrived just before shutdown.
+        cmp "$SITE" "$CFG/baseline.caddy"
+        start_runtime
+        echo ROLLED_BACK > "$C/activation-state"
+        echo OWNER_PHASE15_RESTORED_DATA_PRESERVED
+      else
+        rollback
+      fi
+    )
     local restored=$?
     if [ "$restored" != 0 ];then echo OWNER_PHASE16_ROLLBACK_REQUIRES_OPERATOR >&2;fi
   fi
