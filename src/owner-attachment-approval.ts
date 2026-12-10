@@ -6,7 +6,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import * as z from 'zod/v4';
 import {commercialPdfBindingSchema,type CommercialPdfBinding} from './commercial-pdf-stage.ts';
-import {htmlBody} from './reviewed-send.ts';
+import {htmlBody,reviewedSchema} from './reviewed-send.ts';
 import type {OwnerDraftReader} from './owner-review-plans.ts';
 import type {OwnerSessions} from './owner-review-session.ts';
 const hex=z.string().regex(/^[a-f0-9]{64}$/);
@@ -82,7 +82,8 @@ export class OwnerAttachmentApproval{
     const now=this.#now(),state=decision==='approve'?'consumed':'rejected';
     if(this.#db.prepare("UPDATE owner_attachment_approvals SET state=?,decided_at=? WHERE id=? AND binding_digest=? AND session_hash=? AND state='pending' AND expires_at>?")
       .run(state,now,id,row.binding_digest,this.#owner(token),now).changes!==1)throw deny();
-    return {state,request:attachmentApprovalRequest.parse({planId:id,draftId:b.draftId,digest:b.draftDigest,bindingDigest:row.binding_digest}),sent:false as const};
+    const manifest=decision==='approve'?reviewedSchema.parse({id:b.draftId,digest:b.draftDigest,expiresAt:Math.min(b.expiresAt,now+3600000),format:'html-v1',attachment:b.attachment}):null;
+    return {state,request:attachmentApprovalRequest.parse({planId:id,draftId:b.draftId,digest:b.draftDigest,bindingDigest:row.binding_digest}),manifest,sent:false as const};
   }
 }
 // Root-side reader of the exact consumed decision. Publication must additionally
