@@ -4,7 +4,7 @@ This is a release candidate profile, not a published stable version or installat
 
 ## Evidence and scope
 
-The post-pilot runtime was installed from ce72dc89eb32dc617dd420b917f3d262c79812a2 plus the 12 reported live source-file updates for JSON formatting, systemd recovery, PDF diagnostics, private credential ACLs and single-use dispatch recovery. The source inventory is generated from c40a499556cc58032310295ea48f45c9f7660087 with the self-mailbox pilot installer excluded (it was separately staged under the pilot directory, not copied into the runtime). 285 files are pinned by Git blob and archive mode. The full runtime parity has not yet been measured on OVH.
+The post-pilot runtime was installed from ce72dc89eb32dc617dd420b917f3d262c79812a2 plus the 12 reported live source-file updates for JSON formatting, systemd recovery, PDF diagnostics, private credential ACLs and single-use dispatch recovery. The source inventory is generated from c40a499556cc58032310295ea48f45c9f7660087 with the self-mailbox pilot installer excluded (it was separately staged under the pilot directory, not copied into the runtime). The underlying 285-file candidate was verified against OVH on 2026-12-10; this overlay adds one source file and changes three. Its 286-file inventory has not been installed or verified on OVH.
 
 The full repository retains historical diagnostic code, fixtures and tests. The archive retains the existing src/ops dependency closure, including dormant lab modules, rather than deleting unverified dependencies. It is not a minimal clean-room runtime. The manifest excludes the pilot installer; historical scripts in the archive are not an activation instruction. No production config, credentials, database, PDF, node_modules or Caddy private config is packaged.
 
@@ -22,7 +22,7 @@ The builder checks every pinned file, emits a deterministic uncompressed tar and
 - MCP authenticated read/prepare, permanent PDF capture/storage and owner approval remain enabled only where already authorized.
 - Owner dispatch and recovery flags off; dispatch socket and pilot routes absent.
 - Existing independent identities, exact host policy, owner ingress, one-use controls and receipt history preserved.
-- No production commercial send capability is released in this candidate. The existing dispatch worker remains self-mailbox pinned.
+- No production commercial send capability is enabled. This overlay adds a separately gated, disabled-by-default commercial profile; see [commercial dispatch candidate](commercial-dispatch.md).
 - The one-use internal pilot has been closed. The SMTP receipt and IMAP receipt were verified separately; received attachment bytes were not independently inspected. Prior uncertain outcomes remain intact.
 
 ## Remaining release gates

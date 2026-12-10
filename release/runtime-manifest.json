@@ -679,12 +679,12 @@
     },
     {
       "path": "ops/owner-reviewed-dispatch-broker.py",
-      "gitBlob": "7989536121c9e07a2498ac3f12889fe4b51f2d61",
+      "gitBlob": "4f311653fbff9a728c0991ad98b99521603c262f",
       "mode": "100644"
     },
     {
       "path": "ops/owner-reviewed-dispatch-worker.ts",
-      "gitBlob": "04418a6c1a4353023c970b1d8cef75cb8eaefc52",
+      "gitBlob": "2df9bd36a52ebb281cf9eaa5bbd091cb26d5805a",
       "mode": "100644"
     },
     {
@@ -1228,6 +1228,11 @@
       "mode": "100644"
     },
     {
+      "path": "src/owner-dispatch-profile.ts",
+      "gitBlob": "0ab88924d1e8d6690fc7d14c49b6f44c0a508a01",
+      "mode": "100644"
+    },
+    {
       "path": "src/owner-dispatch-recovery.ts",
       "gitBlob": "70a2acbfd1032d61c4753bfd2d633c938720dbea",
       "mode": "100644"
@@ -1279,7 +1284,7 @@
     },
     {
       "path": "src/owner-reviewed-dispatch.ts",
-      "gitBlob": "fad0aeed0a43804bb78dfac2fc6d35e4788879ba",
+      "gitBlob": "8d22fea2cc8679e822f05279bd7843c4461ea0a1",
       "mode": "100644"
     },
     {
@@ -1432,5 +1437,15 @@
       "gitBlob": "d0012106292ebe3ab193849b8d6f6b72a23a3cfb",
       "mode": "100644"
     }
-  ]
+  ],
+  "overlay": {
+    "baseCommit": "65a576240f68f89f2e6b6c2393719c26c2d60c7a",
+    "purpose": "disabled-by-default commercial dispatch candidate",
+    "files": [
+      "src/owner-dispatch-profile.ts",
+      "ops/owner-reviewed-dispatch-worker.ts",
+      "ops/owner-reviewed-dispatch-broker.py",
+      "src/owner-reviewed-dispatch.ts"
+    ]
+  }
 }

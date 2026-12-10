@@ -1,0 +1,11 @@
+# Owner-reviewed commercial dispatch — candidate only
+
+This overlay on the validated post-pilot release is not enabled or deployed. It retains the old exact self-mailbox pilot profile when no profile is set and rejects mixed profiles. The systemd example remains disabled.
+
+A future reviewed root-owned systemd configuration may explicitly select `MAIL_OWNER_DISPATCH_PROFILE=commercial-reviewed` with `MAIL_OWNER_DISPATCH_COMMERCIAL_BRANDS` limited to configured dedicated mailboxes. The worker must also have the separately enabled dispatch flag and the private credential/socket. Do not copy pilot ID/digest variables into this profile. Production activation and rollback are separate work; use a distinct fresh dispatch credential and leave recovery disabled initially. Do not expose dispatch to MCP.
+
+Every actual first contact must be a prepared authoritative ledger draft with a verified contact channel and documented basis. The owner must review the exact message and optional PDF, publish the existing root approval, and independently confirm the single send in the authenticated browser. The worker verifies the signed short-lived grant, brand and configured sender, rejects self/other configured mailbox destinations in commercial mode, compares the root manifest and validates any PDF, then durably reserves the exact draft before the existing atomic claim. A second reservation is denied even after a preclaim crash; there are no automatic retries. Inspect the ledger and reservation record if the result is uncertain. Suppression checks and stable message IDs remain enforced.
+
+This does not certify lawful contact, verify the evidence URL contents, enable bulk sending, or implement repeat follow-ups. The existing outbox uniqueness protects first contact per lead and recipient; replies/second contacts require a distinct reviewed follow-up design, not resetting this ledger. Emmake remains on its separately authorized Gmail route. Do not send a real message merely to certify this candidate.
+
+Testing uses synthetic recipients and mock transport only. No private records, recipient allowlists or credentials belong in the repository. The archive profile remains approval-only by default; the manifest overlay pins four changed/new source files. The OVH parity evidence for the preceding candidate does not cover this overlay.

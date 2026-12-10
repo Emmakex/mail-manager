@@ -3,6 +3,7 @@
 // No remote MCP tool or arbitrary SMTP/mailbox/path parameters.
 import {readFileSync} from 'node:fs';
 import {readSystemdDispatchKey} from '../src/owner-credential.ts';
+import {parseDispatchProfile,assertDispatchProfile,reserveCommercialDispatch} from '../src/owner-dispatch-profile.ts';
 import {join} from 'node:path';
 import {loadConfig,selectMailbox} from '../src/config.ts';
 import {Outbox} from '../src/outbox.ts';
@@ -23,20 +24,16 @@ async function main(){
     const config=loadConfig(process.env.MAIL_MANAGER_CONFIG),box=new Outbox('/var/lib/mail-manager/outbox.sqlite');
     try{
       checkReviewDirectory();
-      // First live release is deliberately restricted to the owner's own
-      // mailbox, one exact prepared UUID/digest supplied by root at install.
-      // No production commercial recipient is permitted in this pilot.
-      const id=process.env.MAIL_OWNER_DISPATCH_PILOT_ID,digest=process.env.MAIL_OWNER_DISPATCH_PILOT_DIGEST;
-      if(!id||!digest||!/^[a-f0-9]{64}$/.test(digest))throw deny();
+      const profile=parseDispatchProfile(process.env);
       const grant=verifyOwnerDispatch(raw,key);
-      const pilot=box.draft(id);
-      const account=selectMailbox(config,pilot.brand);
-      if(grant.manifest.id!==id||grant.manifest.digest!==digest||pilot.digest!==digest||
-        pilot.from!==account.mailbox.address||pilot.to!==account.mailbox.address)throw deny();
+      const draft=box.draft(grant.manifest.id);
+      const account=selectMailbox(config,draft.brand);
+      assertDispatchProfile(profile,draft,grant.manifest,account.mailbox.address,Object.values(config.mailboxes).map(m=>m.address));
       const receipt=await executeOwnerDispatch(box,raw,key,{
         assertSender(d){if(selectMailbox(config,d.brand).mailbox.address!==d.from)throw deny();},
         readManifest(id){return JSON.parse(readRootFile(REVIEW_DIR+'/'+id+'.json',4096).toString('utf8'));},
         readPdf(id){return readRootFile(REVIEW_DIR+'/'+id+'.pdf',MAX_PDF);},
+        reserve:profile.kind==='commercial-reviewed'?(d,m)=>reserveCommercialDispatch(box,d,m):undefined,
         send(d,messageId,presentation){
           const a=selectMailbox(config,d.brand);
           if(a.mailbox.address!==d.from)throw deny();
