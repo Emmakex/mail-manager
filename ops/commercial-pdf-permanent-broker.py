@@ -37,7 +37,7 @@ def reply(conn,value):
     if not 0<len(raw)<=LIMIT:raise ValueError("size")
     conn.sendall(struct.pack("!I",len(raw))+raw)
 
-def handle(conn,expected_uid,provision,preview=None):
+def handle(conn,expected_uid,provision,preview=None,close=None):
     conn.settimeout(4)
     try:
         if conn.family!=socket.AF_UNIX:raise ValueError("peer")
@@ -50,6 +50,11 @@ def handle(conn,expected_uid,provision,preview=None):
             if set(request)=={"reviewId"}:
                 result=preview(raw)
                 if not isinstance(result,dict) or set(result)!={"reviewId","snapshot","address","expiresAt"} or result["reviewId"]!=request["reviewId"]:raise ValueError("preview")
+                reply(conn,{"ok":True,"result":result})
+                return
+            if set(request)=={"reviewId","close"} and request["close"] is True and close is not None:
+                result=close(raw)
+                if not isinstance(result,dict) or set(result)!={"reviewId","closed","outcome","approvalCreated","sent"} or result["reviewId"]!=request["reviewId"] or result["closed"] is not True or result["outcome"] not in ("stored","not-stored","uncertain") or result["approvalCreated"] is not False or result["sent"] is not False:raise ValueError("close receipt")
                 reply(conn,{"ok":True,"result":result})
                 return
             if set(request)!={"reviewId","envelope"}:raise ValueError("request")
@@ -65,7 +70,7 @@ def secure_dir(path):
     if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or s.st_mode&0o022:raise ValueError("directory")
 
 def run(action,data):
-    if action not in ("preview","provision","recover"):raise ValueError("action")
+    if action not in ("preview","provision","close","recover"):raise ValueError("action")
     dynamic=os.environ.get("MAIL_COMMERCIAL_DYNAMIC_POLICY","0")
     if dynamic not in ("0","1"):raise ValueError("mode")
     for path in ("/opt",ROOT.parent,ROOT,ROOT/"ops"):secure_dir(path)
@@ -101,7 +106,7 @@ def main():
     signal.alarm(85)
     try:
         with socket.socket(fileno=os.dup(0)) as conn:
-            handle(conn,pwd.getpwnam("mail-manager-owner").pw_uid,lambda data:run("provision",data),lambda data:run("preview",data))
+            handle(conn,pwd.getpwnam("mail-manager-owner").pw_uid,lambda data:run("provision",data),lambda data:run("preview",data),lambda data:run("close",data))
     finally:signal.alarm(0)
 
 if __name__=="__main__":
