@@ -32,11 +32,16 @@ class ReviewPlanStore{
     // The operator must provision the review store separately from the ledger.
     plans.exec("PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS owner_review_plans(id TEXT PRIMARY KEY,draft_id TEXT NOT NULL,digest TEXT NOT NULL,session_hash TEXT NOT NULL,expires_at INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('pending','consumed','rejected','expired'))); CREATE UNIQUE INDEX IF NOT EXISTS owner_review_single_active ON owner_review_plans(draft_id) WHERE state IN ('pending','consumed'); CREATE TABLE IF NOT EXISTS owner_review_approvals(plan_id TEXT PRIMARY KEY,draft_id TEXT NOT NULL,digest TEXT NOT NULL,decided_at INTEGER NOT NULL,expires_at INTEGER NOT NULL);");
   }
+  private assertNoAttachmentPlan(id:string,now:number){
+    if(this.plans.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='owner_attachment_approvals'").get()&&
+      this.plans.prepare("SELECT 1 FROM owner_attachment_approvals WHERE draft_id=? AND (state='consumed' OR (state='pending' AND expires_at>?))").get(id,now))throw invalid();
+  }
   begin(draft:Draft,ownerSession:string,now:number){
     const owner=sessionHash(ownerSession),draftId=draft.id;
     const planId=randomBytes(32).toString('hex'),expiresAt=now+PLAN_TTL;
     this.plans.exec('BEGIN IMMEDIATE');
     try{
+      this.assertNoAttachmentPlan(draftId,now);
       this.plans.prepare("UPDATE owner_review_plans SET state='expired' WHERE draft_id=? AND state='pending' AND expires_at<=?").run(draftId,now);
       this.plans.prepare("INSERT INTO owner_review_plans VALUES(?,?,?,?,?,'pending')").run(planId,draft.id,draft.digest,owner,expiresAt);
       this.plans.exec('COMMIT');
@@ -70,6 +75,7 @@ class ReviewPlanStore{
     // downstream publication, leave consumed; never regenerate automatically.
     this.plans.exec('BEGIN IMMEDIATE');
     try{
+      this.assertNoAttachmentPlan(draft.id,now);
       const changed=this.plans.prepare("UPDATE owner_review_plans SET state=? WHERE id=? AND draft_id=? AND digest=? AND session_hash=? AND state='pending' AND expires_at>?").run(state,row.id,draft.id,draft.digest,sessionHash(ownerSession),now);
       if(changed.changes!==1)throw invalid();
       if(manifest)this.plans.prepare("INSERT INTO owner_review_approvals VALUES(?,?,?,?,?)").run(row.id,draft.id,draft.digest,now,manifest.expiresAt);
