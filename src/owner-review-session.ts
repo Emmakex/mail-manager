@@ -35,6 +35,7 @@ const bindingSchema=z.discriminatedUnion('purpose',[
   z.strictObject({purpose:z.literal('pdf-pilot-decide'),decision:z.enum(['approve','reject']),reviewId:hex,commitment:hex}),
   z.strictObject({purpose:z.literal('pdf-storage-begin'),reviewId:hex}),
   z.strictObject({purpose:z.literal('pdf-storage-decide'),decision:z.enum(['approve','reject']),reviewId:hex,commitment:hex}),
+  z.strictObject({purpose:z.literal('pdf-destination-decide'),reviewId:hex,planDigest:hex,address:z.string().min(7).max(15)}),
   z.strictObject({purpose:z.literal('logout')})
 ]);
 export type OwnerAction=z.infer<typeof bindingSchema>;
