@@ -71,3 +71,10 @@ export function pdfStorageStartPage(p:ReturnType<import('./commercial-pdf-storag
 export function pdfStorageLoginPage(reviewId:string,csrf:string,failed=false){
   return page('Acceso privado PDF comercial','<section class="panel"><div class="eyebrow">Acceso del propietario</div><h1>Revisar almacenamiento PDF comercial</h1><p class="muted">Usa la credencial independiente de Mail Manager. Iniciar sesión no descarga, almacena, aprueba ni envía documentos.</p>'+(failed?'<p role="alert" class="notice">Acceso no disponible. Comprueba tu credencial o inténtalo más tarde.</p>':'')+'<form method="post" action="/owner/pdf-storage-login">'+field('reviewId',reviewId)+field('csrf',csrf)+'<label for="password">Clave de propietario</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="64" spellcheck="false"><button type="submit">Acceder a la revisión</button></form></section>');
 }
+
+/** Optional private destination review; never renders reference URL or MAC. */
+export function pdfDestinationReviewPage(p:ReturnType<typeof import('./commercial-pdf-owner-destination.ts').previewOwnerPdfDestination>){
+  const b=p.plan.binding;
+  const pair=(label:string,value:string)=>'<div><dt>'+escape(label)+'</dt><dd>'+visible(value)+'</dd></div>';
+  return page('Autorizar destino PDF','<section class="panel"><div class="eyebrow">Preparación del adjunto</div><h1>Autorizar destino PDF</h1><p class="notice">Este paso prepara un worker aislado para el destino exacto. No descarga el documento ni autoriza el almacenamiento o el envío.</p><dl class="meta">'+pair('Destino HTTPS',p.plan.host)+pair('IPv4 seleccionada',p.address)+pair('Archivo',b.attachment.filename)+pair('SHA-256 del PDF',b.attachment.sha256)+pair('Borrador',b.draftId)+pair('SHA-256 del borrador',b.draftDigest)+pair('Revisión válida hasta',new Date(p.plan.expiresAt).toISOString())+'</dl><div class="actions"><form method="post" action="/owner/pdf-destination-approve">'+field('reviewId',b.reviewId)+field('address',p.address)+field('csrf',p.csrf)+'<button type="submit">Autorizar destino exacto</button></form></div></section>',true);
+}
