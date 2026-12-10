@@ -34,8 +34,10 @@ trap 'printf "PERMANENT_PREFLIGHT_STOPPED_AT_LINE=%s\n" "$LINENO" >&2' ERR
 for p in "$DEST" "$ROOT" "$STATE" "$RUN" /var/lib/mail-manager-pdf-storage /var/lib/mail-manager-pdf-attachments;do
   test ! -e "$p" && test ! -L "$p"
 done
-! getent passwd mail-pdf-storage >/dev/null
-! getent group mail-pdf-storage >/dev/null
+if getent passwd mail-pdf-storage >/dev/null || getent group mail-pdf-storage >/dev/null;then
+  echo PERMANENT_STORAGE_IDENTITY_ALREADY_EXISTS >&2
+  exit 1
+fi
 for u in "$GATE" "$OWNER" mail-owner-draft.socket mail-owner-approval.socket mail-owner-caddy-bridge.socket mail-manager-caddy-bridge.socket mail-manager-remote.service mail-manager-ledger-wal.service mail-crm-status.timer mail-crm-prepare.socket;do
   systemctl is-active --quiet "$u"
 done
