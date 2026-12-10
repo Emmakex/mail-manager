@@ -13,7 +13,7 @@ const preview=z.strictObject({reviewId:hex,snapshot:z.strictObject({host:z.strin
   addresses:z.array(z.string().refine(publicPdfIpv4)).min(1).max(32),resolvedAt:z.number().int().nonnegative()}),
   address:z.string().refine(publicPdfIpv4),expiresAt:z.number().int().positive()});
 const deny=()=>Error('PDF preparation not confirmed; reconcile before retry.');
-async function exchange<T extends {reviewId:string;expiresAt:number}>(id:string,request:unknown,schema:z.ZodType<T>){
+async function exchange<T extends {reviewId:string;expiresAt?:number}>(id:string,request:unknown,schema:z.ZodType<T>){
     const response=z.strictObject({ok:z.literal(true),result:schema});
     const parent=lstatSync('/run/mail-pdf-storage'),s=lstatSync(PERMANENT_PDF_SOCKET);
     if(!parent.isDirectory()||parent.uid!==0||parent.gid!==0||(parent.mode&0o7777)!==0o755||
@@ -37,7 +37,7 @@ async function exchange<T extends {reviewId:string;expiresAt:number}>(id:string,
         try{
           if(raw.length<5||raw.readUInt32BE(0)!==raw.length-4)throw deny();
           const r=response.parse(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw.subarray(4)))).result;
-          if(r.reviewId!==id||r.expiresAt<=Date.now())throw deny();
+          if(r.reviewId!==id||r.expiresAt!==undefined&&r.expiresAt<=Date.now())throw deny();
           finish();resolve(r);
         }catch{fail();}finally{raw.fill(0);}
       });
@@ -55,4 +55,10 @@ export async function previewPermanentPdfDestination(reviewId:string){
   const now=Date.now();
   if(!r.snapshot.addresses.includes(r.address)||r.snapshot.resolvedAt>now||now-r.snapshot.resolvedAt>=60000)throw deny();
   return r;
+}
+
+const closed=z.strictObject({reviewId:hex,closed:z.literal(true),outcome:z.enum(['stored','not-stored','uncertain']),approvalCreated:z.literal(false),sent:z.literal(false)});
+export async function closePermanentPdfReview(reviewId:string){
+  const id=hex.parse(reviewId);
+  return exchange(id,{reviewId:id,close:true},closed);
 }
