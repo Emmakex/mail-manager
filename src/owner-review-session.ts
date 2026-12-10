@@ -121,6 +121,11 @@ export class OwnerSessions{
     const [reject,approve]=this.#issue(token,actions,expiresAt);
     return {reject,approve};
   }
+  issuePdfMailReview(token:unknown,ref:{planId:string;bindingDigest:string},expiresAt:number){
+    const actions:OwnerAction[]=[{...ref,purpose:'pdf-mail-decide',decision:'reject'},{...ref,purpose:'pdf-mail-decide',decision:'approve'}];
+    const [reject,approve]=this.#issue(token,actions,expiresAt);
+    return {reject,approve};
+  }
   consume(token:unknown,csrf:unknown,action:OwnerAction):boolean{
     const s=this.#get(token);
     if(!s||!s.challenges||!valid(csrf))return false;
