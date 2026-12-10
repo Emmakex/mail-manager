@@ -22,6 +22,8 @@ import {RemoteOwnerReviewPlans} from './owner-review-plans.ts';
 import {createOwnerDraftClient,OWNER_DRAFT_SOCKET} from './owner-draft-reader.ts';
 import {createOwnerApprovalClient,OWNER_APPROVAL_SOCKET,createOwnerAttachmentApprovalClient,OWNER_ATTACHMENT_APPROVAL_SOCKET} from './owner-approval-client.ts';
 import {OwnerAttachmentApproval} from './owner-attachment-approval.ts';
+import {OwnerDispatchPlans} from './owner-dispatch-plans.ts';
+import {createOwnerDispatchClient,OWNER_DISPATCH_SOCKET} from './owner-dispatch-client.ts';
 import {makeOwnerReviewHttp,type OwnerPdfDestinationApi,type OwnerPdfMailApi} from './owner-review-http.ts';
 import {createPermanentPdfClient,previewPermanentPdfDestination,closePermanentPdfReview,PERMANENT_PDF_SOCKET} from './commercial-pdf-permanent-client.ts';
 import {previewOwnerPdfDestination,authorizeOwnerPdfDestination} from './commercial-pdf-owner-destination.ts';
@@ -113,6 +115,9 @@ function main(){
     if(!['0','1'].includes(reusableFlag)||reusableFlag==='1'&&permanentFlag!=='1')throw Error('Separate reusable mode required');
     const pdfMailFlag=process.env.MAIL_OWNER_PDF_MAIL_APPROVAL??'0';
     if(!['0','1'].includes(pdfMailFlag)||pdfMailFlag==='1'&&(reusableFlag!=='1'||flag!=='1'||edge!=='1'))throw Error('Separate attachment approval mode required');
+    const dispatchFlag=process.env.MAIL_OWNER_DISPATCH_ENABLED??'0';
+    if(!['0','1'].includes(dispatchFlag)||dispatchFlag==='1'&&(pdfMailFlag!=='1'||flag!=='1'||edge!=='1'))throw Error('Separate owner dispatch mode required');
+    let dispatch:OwnerDispatchPlans|undefined;
     let pdfMail:OwnerPdfMailApi|undefined;
     let destination:OwnerPdfDestinationApi|undefined;
     let destinationKey:Buffer|undefined;
@@ -161,6 +166,14 @@ function main(){
           if(pdfMailFlag==='1'){
             socket(OWNER_ATTACHMENT_APPROVAL_SOCKET);
             pdfMail={plans:new OwnerAttachmentApproval(db,sessions,readDraft),publish:createOwnerAttachmentApprovalClient()};
+            if(dispatchFlag==='1'){
+              socket(OWNER_DISPATCH_SOCKET);
+              const dispatchKey=credential('dispatch.key',32);
+              try{
+                if(dispatchKey.length!==32||dispatchKey.equals(workerKey)||dispatchKey.equals(signingKey))throw Error('Separate dispatch credential required');
+                dispatch=new OwnerDispatchPlans(sessions,readDraft,createOwnerDispatchClient(),dispatchKey);
+              }finally{dispatchKey.fill(0);}
+            }
           }
         }finally{workerKey.fill(0);signingKey.fill(0);}
       }else{
@@ -282,9 +295,9 @@ function main(){
       }
     }
     stage='HTTP_SETUP';
-    const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined,edge==='1',undefined,pilot,undefined,flow,destination,pdfMail);
+    const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined,edge==='1',undefined,pilot,undefined,flow,destination,pdfMail,dispatch);
     let stopped=false;
-    const stop=()=>{if(stopped)return;stopped=true;destinationKey?.fill(0);pilot?.close();intake?.close();flow?.close();capturedFlow?.close();storageIntake?.close();server.close(()=>{syntheticDb?.close();db.close();});server.closeAllConnections();};
+    const stop=()=>{if(stopped)return;stopped=true;dispatch?.close();destinationKey?.fill(0);pilot?.close();intake?.close();flow?.close();capturedFlow?.close();storageIntake?.close();server.close(()=>{syntheticDb?.close();db.close();});server.closeAllConnections();};
     server.once('error',()=>{console.error('MAIL_OWNER_WEB_FAILED_STAGE=LISTEN');process.exitCode=1;stop();});
     for(const sig of ['SIGINT','SIGTERM'] as const)process.once(sig,stop);
     stage='LISTEN';
