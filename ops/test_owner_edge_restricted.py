@@ -61,4 +61,21 @@ class RestrictedEdgeTest(unittest.TestCase):
         a=self.config(("group1","group2","group3"))
         b=self.config(("group1","group1","group3"))
         self.assertFalse(equivalent_except_owner(a,b))
+    def test_isolated_cli_compare_from_unrelated_directory(self):
+        import json,subprocess,sys,tempfile
+        script=Path(__file__).resolve().with_name("owner_edge_restricted.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            before,after=Path(tmp)/"before.json",Path(tmp)/"after.json"
+            before.write_text(json.dumps(self.config()))
+            after.write_text(json.dumps(self.config(("group5","group5","group6"),"group8")))
+            cmd=[sys.executable,"-I","-B",str(script),"compare",str(before),str(after)]
+            ok=subprocess.run(cmd,cwd=tmp,capture_output=True,text=True,check=True)
+            self.assertIn("ONLY_MAIL_HOST_HANDLER_AND_BIJECTIVE_GROUP_RENAMES_CHANGED",ok.stdout)
+            modified=self.config()
+            modified["logging"]={"changed":True}
+            after.write_text(json.dumps(modified))
+            denied=subprocess.run(cmd,cwd=tmp,capture_output=True,text=True)
+            self.assertNotEqual(denied.returncode,0)
+            self.assertIn("UNRELATED_CADDY_CONFIG_CHANGE_DENIED",denied.stderr)
+            self.assertNotIn("ModuleNotFoundError",denied.stderr)
 if __name__=="__main__":unittest.main()
