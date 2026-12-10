@@ -5,7 +5,7 @@ import {constants,openSync,fstatSync,readFileSync,closeSync} from 'node:fs';
 import {join} from 'node:path';
 import {loadConfig,selectMailbox} from '../src/config.ts';
 import {Outbox} from '../src/outbox.ts';
-import {executeOwnerDispatch,ownerDispatchReceiptSchema} from '../src/owner-reviewed-dispatch.ts';
+import {executeOwnerDispatch,ownerDispatchReceiptSchema,verifyOwnerDispatch} from '../src/owner-reviewed-dispatch.ts';
 import {checkReviewDirectory,readRootFile,REVIEW_DIR,MAX_PDF} from '../src/reviewed-send.ts';
 import {sendOne} from '../src/send.ts';
 const deny=()=>Error('Dispatch not confirmed; inspect exact receipt.');
@@ -28,6 +28,16 @@ async function main(){
     const config=loadConfig(process.env.MAIL_MANAGER_CONFIG),box=new Outbox('/var/lib/mail-manager/outbox.sqlite');
     try{
       checkReviewDirectory();
+      // First live release is deliberately restricted to the owner's own
+      // mailbox, one exact prepared UUID/digest supplied by root at install.
+      // No production commercial recipient is permitted in this pilot.
+      const id=process.env.MAIL_OWNER_DISPATCH_PILOT_ID,digest=process.env.MAIL_OWNER_DISPATCH_PILOT_DIGEST;
+      if(!id||!digest||!/^[a-f0-9]{64}$/.test(digest))throw deny();
+      const grant=verifyOwnerDispatch(raw,key);
+      const pilot=box.draft(id);
+      const account=selectMailbox(config,pilot.brand);
+      if(grant.manifest.id!==id||grant.manifest.digest!==digest||pilot.digest!==digest||
+        pilot.from!==account.mailbox.address||pilot.to!==account.mailbox.address)throw deny();
       const receipt=await executeOwnerDispatch(box,raw,key,{
         assertSender(d){if(selectMailbox(config,d.brand).mailbox.address!==d.from)throw deny();},
         readManifest(id){return JSON.parse(readRootFile(REVIEW_DIR+'/'+id+'.json',4096).toString('utf8'));},
