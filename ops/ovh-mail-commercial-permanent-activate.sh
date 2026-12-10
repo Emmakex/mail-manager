@@ -77,8 +77,8 @@ rollback(){
   # Never erase persistent state, keys, receipts, stages or storage identity.
   if ! cmp -s "$SITE" "$CFG/original.caddy";then
     edge_replace "$CFG/candidate.caddy" "$CFG/original.caddy"
-    edge_reload
   fi
+  edge_reload
   systemctl stop "$G" "$O"
   for u in "${SOCKETS[@]}" "$T1" "$T2";do
     if [ "$(systemctl show "$u" -p LoadState --value)" != not-found ];then systemctl stop "$u";fi
@@ -136,7 +136,12 @@ failure(){
   local rc=$?
   trap - EXIT INT TERM
   if [ "$rc" != 0 ] && [ "$armed" = 1 ];then
-    if (set -Eeuo pipefail;rollback);then echo PERMANENT_ACTIVATION_ROLLED_BACK;else echo PERMANENT_ROLLBACK_REQUIRES_OPERATOR >&2;fi
+    # Bash disables errexit inside a tested compound command. Run the
+    # rollback as a separate untested subshell and inspect its exit status.
+    set +e
+    (set -Eeuo pipefail;rollback)
+    local restored=$?
+    if [ "$restored" = 0 ];then echo PERMANENT_ACTIVATION_ROLLED_BACK;else echo PERMANENT_ROLLBACK_REQUIRES_OPERATOR >&2;fi
   fi
   exit "$rc"
 }
@@ -189,6 +194,11 @@ test "$(stat -c '%F:%u:%a' "$RUN/owner/intake.sock")" = "socket:$(id -u mail-man
 absent "$RUN/worker.sock"
 # Only restricted owner route delta; all other sites/config preserved.
 timeout 20 docker exec "$CADDY" caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile > "$C/edge-before.json"
+timeout 10 docker exec "$CADDY" wget -qO- http://127.0.0.1:2019/config/ > "$C/edge-live.json"
+python3 - "$C/edge-before.json" "$C/edge-live.json" <<'PY'
+import json,sys
+assert json.load(open(sys.argv[1]))==json.load(open(sys.argv[2]))
+PY
 edge_replace "$CFG/original.caddy" "$CFG/candidate.caddy"
 timeout 20 docker exec "$CADDY" caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile > "$C/edge-after.json"
 python3 -B "$REL/ops/owner_edge_restricted.py" compare "$C/edge-before.json" "$C/edge-after.json"
