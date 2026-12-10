@@ -5,13 +5,15 @@ import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import * as z from 'zod/v4';
 import {OwnerSessions,OWNER_ORIGIN,ownerPostAllowed,ownerCookie,clearOwnerCookie,readOwnerCookie} from './owner-review-session.ts';
 import type {OwnerReviewApi} from './owner-review-plans.ts';
+import type {OwnerAttachmentApproval} from './owner-attachment-approval.ts';
+import type {attachmentApprovalRequest} from './owner-attachment-approval.ts';
 import {publicationReceiptSchema,type OwnerApprovalPublisher} from './owner-approval-client.ts';
 import type {CommercialPdfStorageFlow} from './commercial-pdf-storage-flow.ts';
 import type {CommercialPdfConsent} from './commercial-pdf-consent.ts';
 import type {PdfOwnerPilot} from './pdf-owner-pilot.ts';
 import type {PdfOwnerReviewLab} from './pdf-owner-review-lab.ts';
 import {OwnerIngress,OWNER_CLIENT_HEADER} from './owner-ingress.ts';
-import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewRecoveryPage,reviewLocation,pdfLabLocation,pdfLabLoginPage,pdfLabReviewPage,pdfStorageReviewPage,pdfStorageStartPage,pdfStorageLoginPage,pdfDestinationReviewPage} from './owner-review-ui.ts';
+import {ownerCsp,loginPage,beginPage,reviewPage,logoutPage,resultPage,reviewRecoveryPage,reviewLocation,pdfLabLocation,pdfLabLoginPage,pdfLabReviewPage,pdfStorageReviewPage,pdfStorageStartPage,pdfStorageLoginPage,pdfDestinationReviewPage,pdfMailReviewPage,pdfStoredMailLink} from './owner-review-ui.ts';
 const uuid=z.uuid(),hex=z.string().regex(/^[a-f0-9]{64}$/);
 // Optional private adapter; production wiring must authenticate the exact
 // owner decision, use the protected provisioner and never send a MAC to HTML.
@@ -19,6 +21,10 @@ export interface OwnerPdfDestinationApi{
   // null means independently verified readiness for this review, not failure.
   preview(reviewId:string,token:string):Promise<ReturnType<typeof import('./commercial-pdf-owner-destination.ts').previewOwnerPdfDestination>|null>;
   approve(reviewId:string,token:string,csrf:string,address:string):Promise<unknown>;
+}
+export interface OwnerPdfMailApi{
+  plans:Pick<OwnerAttachmentApproval,'begin'|'preview'|'decide'>;
+  publish(request:ReturnType<typeof attachmentApprovalRequest.parse>):Promise<unknown>;
 }
 const destinationReceipt=z.strictObject({reviewId:hex,expiresAt:z.number().int().positive(),
   workerReady:z.literal(true),attachmentStored:z.literal(false),approvalCreated:z.literal(false),sent:z.literal(false)});
@@ -45,7 +51,8 @@ async function form(req:IncomingMessage,keys:string[],alternate?:string[]){
   const params=new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   return exact(params,alternate&&params.has('reviewId')?alternate:keys);
 }
-export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>,pdfStorage?:Pick<CommercialPdfConsent,'review'|'decide'>,pdfFlow?:Pick<CommercialPdfStorageFlow,'previewStart'|'start'|'review'|'decide'|'store'>,pdfDestination?:OwnerPdfDestinationApi){
+export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>,pdfStorage?:Pick<CommercialPdfConsent,'review'|'decide'>,pdfFlow?:Pick<CommercialPdfStorageFlow,'previewStart'|'start'|'review'|'decide'|'store'>,pdfDestination?:OwnerPdfDestinationApi,pdfMail?:OwnerPdfMailApi){
+  if(pdfMail&&(!pdfFlow||!pdfDestination||!requireEdgeSource))throw Error('Separate permanent attachment mode required');
   if(pdfDestination&&!pdfFlow)throw Error('Destination review requires storage flow');
   if(pdfFlow&&(pdfStorage||pdfLab||pdfPilot))throw Error('Separate storage mode required');
   const storage=pdfFlow??pdfStorage;
@@ -118,6 +125,15 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
             }
           }
           return html(res,200,pdfStorageStartPage(pdfFlow.previewStart(reviewId,token)));
+        }
+        if(url.pathname==='/owner/pdf-mail-review'){
+          if(!pdfMail)return deny(404);
+          stage='pdf_mail_review';
+          const id=hex.parse(exact(url.searchParams,['planId']).planId);
+          if(!token||!sessions.authenticated(token))return deny(401);
+          const p=await pdfMail.plans.preview(id,token);
+          if(p.planId!==id||p.expiresAt<=now()||!sessions.authenticated(token))return deny(403);
+          return html(res,200,pdfMailReviewPage(p));
         }
         if(url.pathname==='/owner/pdf-storage-review'){
           if(!storage)return deny(404);
@@ -202,6 +218,22 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
         return redirect(res,storageLogin?'/owner/pdf-storage-start?reviewId='+target:isPdf?pdfLabLocation(target,!!pdfPilot):reviewLocation('draftId',target));
       }
       if(!token||!sessions.authenticated(token))return deny(401);
+      if(url.pathname==='/owner/pdf-mail-approve'||url.pathname==='/owner/pdf-mail-reject'){
+        if(!pdfMail)return deny(404);
+        stage='pdf_mail_decision';
+        const data=await form(req,['planId','csrf']);
+        const planId=hex.parse(data.planId),csrf=hex.parse(data.csrf);
+        const decision=url.pathname.endsWith('approve')?'approve':'reject';
+        try{
+          const r=await pdfMail.plans.decide(planId,token,csrf,decision);
+          if(r.request.planId!==planId||r.sent!==false||r.state!==(decision==='approve'?'consumed':'rejected')||
+            !sessions.authenticated(token))return deny(403);
+          if(decision==='reject')return html(res,200,resultPage('Correo rechazado','No se ha publicado una autorización ni enviado un correo.',true));
+          const receipt=publicationReceiptSchema.parse(await pdfMail.publish(r.request));
+          if(receipt.id!==r.request.draftId||receipt.digest!==r.request.digest||receipt.expiresAt<=now())throw Error('Invalid approval receipt');
+          return html(res,200,resultPage('Correo con PDF aprobado','Autorización individual registrada. El envío es una operación separada. No se ha enviado ningún correo.',true));
+        }catch{return html(res,409,resultPage('Autorización no confirmada','No repitas la decisión. Comprueba el registro privado. Esta página no ejecuta envíos.',true));}
+      }
       if(url.pathname==='/owner/pdf-destination-approve'){
         if(!pdfDestination)return deny(404);
         stage='pdf_destination_decision';
@@ -237,7 +269,17 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
             try{
               const receipt=await pdfFlow.store(reviewId,token);
               if(receipt.reviewId!==reviewId||!receipt.attachmentStored||receipt.approvalCreated||receipt.sent)throw Error('Invalid receipt');
-              return html(res,200,resultPage('PDF almacenado','SHA-256: '+receipt.attachment.sha256+' · '+receipt.attachment.size+' bytes. No se ha aprobado ni enviado ningún correo.',true));
+              const detail='SHA-256: '+receipt.attachment.sha256+' · '+receipt.attachment.size+' bytes.';
+              if(pdfMail&&sessions.authenticated(token)){
+                // Storage success remains success even if beginning the separate
+                // email review fails. Never repeat the storage operation.
+                try{
+                  const p=await pdfMail.plans.begin(receipt,token);
+                  if(!sessions.authenticated(token))throw Error('Session expired');
+                  return html(res,200,pdfStoredMailLink(hex.parse(p.planId),detail));
+                }catch{return html(res,200,resultPage('PDF almacenado',detail+' Revisión comercial no disponible. No repitas el almacenamiento. No se ha aprobado ni enviado ningún correo.',true));}
+              }
+              return html(res,200,resultPage('PDF almacenado',detail+' No se ha aprobado ni enviado ningún correo.',true));
             }catch{
               return html(res,409,resultPage('Almacenamiento no confirmado','No repitas la operación. Comprueba el recibo persistente antes de continuar. Esta página no autoriza ni envía correos.',true));
             }
