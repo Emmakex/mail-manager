@@ -20,7 +20,9 @@ import {persistentOwnerLoginBudget} from './owner-login-budget.ts';
 import {RemoteOwnerReviewPlans} from './owner-review-plans.ts';
 import {createOwnerDraftClient,OWNER_DRAFT_SOCKET} from './owner-draft-reader.ts';
 import {createOwnerApprovalClient,OWNER_APPROVAL_SOCKET} from './owner-approval-client.ts';
-import {makeOwnerReviewHttp} from './owner-review-http.ts';
+import {makeOwnerReviewHttp,type OwnerPdfDestinationApi} from './owner-review-http.ts';
+import {createPermanentPdfClient,previewPermanentPdfDestination,PERMANENT_PDF_SOCKET} from './commercial-pdf-permanent-client.ts';
+import {previewOwnerPdfDestination,authorizeOwnerPdfDestination} from './commercial-pdf-owner-destination.ts';
 import {PdfOwnerPilot} from './pdf-owner-pilot.ts';
 import {readOwnerPdfPilotOffer,readReviewedPdfPilotPermit} from './pdf-pilot-owner-credential.ts';
 import {makePdfPilotIntakeSocket,PILOT_OWNER_SOCKET} from './pdf-pilot-intake-socket.ts';
@@ -99,10 +101,14 @@ function main(){
     const syntheticFlag=process.env.MAIL_OWNER_COMMERCIAL_SYNTHETIC??'0';
     if(syntheticFlag!=='0'&&syntheticFlag!=='1'||syntheticFlag==='1'&&storageFlag!=='1')throw Error('Invalid synthetic mode');
     const captureFlag=process.env.MAIL_OWNER_COMMERCIAL_CAPTURE??'0';
-    // Capture modes remain synthetic and require independent root provisioning.
-    if(captureFlag!=='0'&&captureFlag!=='1'||captureFlag==='1'&&(storageFlag!=='1'||syntheticFlag!=='1'))throw Error('Separate synthetic capture mode required');
+    const permanentFlag=process.env.MAIL_OWNER_COMMERCIAL_PERMANENT??'0';
+    if(permanentFlag!=='0'&&permanentFlag!=='1'||permanentFlag==='1'&&(captureFlag!=='1'||storageFlag!=='1'||syntheticFlag!=='0'||edge!=='1'))throw Error('Separate permanent mode required');
+    if(captureFlag!=='0'&&captureFlag!=='1'||captureFlag==='1'&&(storageFlag!=='1'||syntheticFlag!=='1'&&permanentFlag!=='1'))throw Error('Separate capture mode required');
     const bindFlag=process.env.MAIL_OWNER_COMMERCIAL_CAPTURE_BIND??'0';
     if(bindFlag!=='0'&&bindFlag!=='1'||bindFlag==='1'&&captureFlag!=='1')throw Error('Separate capture binding mode required');
+    if(permanentFlag==='1'&&bindFlag!=='1')throw Error('Permanent binding required');
+    let destination:OwnerPdfDestinationApi|undefined;
+    let destinationKey:Buffer|undefined;
     const storageUidText=process.env.MAIL_OWNER_COMMERCIAL_STORAGE_UID??'';
     const storageUid=Number(storageUidText);
     if(bindFlag==='1'&&(!/^[1-9][0-9]*$/.test(storageUidText)||!Number.isSafeInteger(storageUid)||storageUid>=4294967295||storageUid===uid))throw Error('Distinct storage identity required');
@@ -162,6 +168,41 @@ function main(){
               return readCommercialPdfReady(policy,captureReceipt,uid,gid,storageUid);
             });
             readyLease=lease;
+            if(permanentFlag==='1'){
+              socket(PERMANENT_PDF_SOCKET);
+              destinationKey=credential('destination.key',32);
+              if(destinationKey.length!==32)throw Error('Invalid destination credential');
+              const signingKey=destinationKey,send=createPermanentPdfClient();
+              let pending:{inputs:Parameters<typeof previewOwnerPdfDestination>[2];address:string}|undefined;
+              let attempted=false,busy=false,confirmed=false;
+              destination={
+                async preview(id,token){
+                  if(id!==policy.binding.reviewId||!captureReceipt||!sessions.authenticated(token)||busy)throw Error('Destination unavailable');
+                  if(confirmed){readCommercialPdfReady(policy,captureReceipt,uid,gid,storageUid);return null;}
+                  if(attempted)throw Error('Reconciliation required');
+                  busy=true;
+                  try{
+                    const r=await previewPermanentPdfDestination(id);
+                    if(!sessions.authenticated(token)||r.snapshot.host!==captureReceipt.referenceHost)throw Error('Destination unavailable');
+                    const inputs={policy,capture:captureReceipt,hosts:[r.snapshot.host],snapshot:r.snapshot};
+                    const view=previewOwnerPdfDestination(sessions,token,inputs,r.address);
+                    if(view.plan.expiresAt!==r.expiresAt)throw Error('Destination mismatch');
+                    pending={inputs,address:r.address};return view;
+                  }finally{busy=false;}
+                },
+                async approve(id,token,csrf,address){
+                  if(busy||attempted||id!==policy.binding.reviewId||!pending||address!==pending.address||!sessions.authenticated(token))throw Error('Destination unavailable');
+                  const grant=authorizeOwnerPdfDestination(sessions,token,csrf,pending.inputs,address,signingKey);
+                  attempted=true;pending=undefined;busy=true;
+                  try{
+                    const r=await send(id,grant);
+                    if(!captureReceipt||!sessions.authenticated(token))throw Error('Reconciliation required');
+                    readCommercialPdfReady(policy,captureReceipt,uid,gid,storageUid);
+                    confirmed=true;return r;
+                  }finally{busy=false;}
+                }
+              };
+            }
             const check=(id:string,token:unknown)=>{
               if(id!==policy.binding.reviewId||!sessions.authenticated(token))throw Error('Invalid storage review');
             };
@@ -205,9 +246,9 @@ function main(){
       }finally{key.fill(0);}
     }
     stage='HTTP_SETUP';
-    const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined,edge==='1',undefined,pilot,undefined,flow);
+    const server=makeOwnerReviewHttp(sessions,plans,Date.now,flag==='1'?createOwnerApprovalClient():undefined,edge==='1',undefined,pilot,undefined,flow,destination);
     let stopped=false;
-    const stop=()=>{if(stopped)return;stopped=true;pilot?.close();intake?.close();flow?.close();capturedFlow?.close();storageIntake?.close();server.close(()=>{syntheticDb?.close();db.close();});server.closeAllConnections();};
+    const stop=()=>{if(stopped)return;stopped=true;destinationKey?.fill(0);pilot?.close();intake?.close();flow?.close();capturedFlow?.close();storageIntake?.close();server.close(()=>{syntheticDb?.close();db.close();});server.closeAllConnections();};
     server.once('error',()=>{console.error('MAIL_OWNER_WEB_FAILED_STAGE=LISTEN');process.exitCode=1;stop();});
     for(const sig of ['SIGINT','SIGTERM'] as const)process.once(sig,stop);
     stage='LISTEN';
