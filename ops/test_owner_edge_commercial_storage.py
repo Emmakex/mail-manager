@@ -39,3 +39,10 @@ class EdgeTests(unittest.TestCase):
         permanent=candidate(src,digest(src),True)
         self.assertEqual(permanent,pilot.replace(" /owner/pdf-storage-reject\n"," /owner/pdf-storage-reject /owner/pdf-destination-approve\n"))
         self.assertEqual(permanent.count("remote_ip 8.8.8.8/32"),2)
+
+    def test_attachment_mail_routes_are_opt_in_and_keep_exact_peer(self):
+        src=fixture().replace(POST,POST+" /owner/approve")
+        permanent=candidate(src,digest(src),True)
+        mail=candidate(src,digest(src),True,True)
+        self.assertEqual(mail,permanent.replace(" /owner/pdf-storage-review\n"," /owner/pdf-storage-review /owner/pdf-mail-review\n").replace(" /owner/pdf-destination-approve\n"," /owner/pdf-destination-approve /owner/pdf-mail-approve /owner/pdf-mail-reject\n"))
+        with self.assertRaises(ValueError):candidate(src,digest(src),False,True)
