@@ -22,7 +22,7 @@ import {RemoteOwnerReviewPlans} from './owner-review-plans.ts';
 import {createOwnerDraftClient,OWNER_DRAFT_SOCKET} from './owner-draft-reader.ts';
 import {createOwnerApprovalClient,OWNER_APPROVAL_SOCKET} from './owner-approval-client.ts';
 import {makeOwnerReviewHttp,type OwnerPdfDestinationApi} from './owner-review-http.ts';
-import {createPermanentPdfClient,previewPermanentPdfDestination,PERMANENT_PDF_SOCKET} from './commercial-pdf-permanent-client.ts';
+import {createPermanentPdfClient,previewPermanentPdfDestination,closePermanentPdfReview,PERMANENT_PDF_SOCKET} from './commercial-pdf-permanent-client.ts';
 import {previewOwnerPdfDestination,authorizeOwnerPdfDestination} from './commercial-pdf-owner-destination.ts';
 import {PdfOwnerPilot} from './pdf-owner-pilot.ts';
 import {readOwnerPdfPilotOffer,readReviewedPdfPilotPermit} from './pdf-pilot-owner-credential.ts';
@@ -150,7 +150,7 @@ function main(){
               try{fsyncSync(d);}finally{closeSync(d);}
             },
             readReady:(policy,receipt)=>readCommercialPdfReady(policy,receipt,uid,gid,storageUid),
-            preview:previewPermanentPdfDestination,provision:createPermanentPdfClient(),
+            preview:previewPermanentPdfDestination,provision:createPermanentPdfClient(),finish:closePermanentPdfReview,
             dispatch:dispatchCommercialStorageUnix
           },workerKey,signingKey);
           flow=reusable;destination=reusable;storageIntake=makePdfCommercialCaptureSocket(reusable);
