@@ -37,13 +37,23 @@ def reply(conn,value):
     if not 0<len(raw)<=LIMIT:raise ValueError("size")
     conn.sendall(struct.pack("!I",len(raw))+raw)
 
-def handle(conn,expected_uid,provision):
+def handle(conn,expected_uid,provision,preview=None):
     conn.settimeout(4)
     try:
         if conn.family!=socket.AF_UNIX:raise ValueError("peer")
         _,uid,_=struct.unpack("3i",conn.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
         if expected_uid<=0 or uid!=expected_uid:raise ValueError("peer")
-        result=provision(read_frame(conn))
+        raw=read_frame(conn)
+        if preview is not None:
+            request=json.loads(raw)
+            if not isinstance(request,dict):raise ValueError("request")
+            if set(request)=={"reviewId"}:
+                result=preview(raw)
+                if not isinstance(result,dict) or set(result)!={"reviewId","snapshot","address","expiresAt"} or result["reviewId"]!=request["reviewId"]:raise ValueError("preview")
+                reply(conn,{"ok":True,"result":result})
+                return
+            if set(request)!={"reviewId","envelope"}:raise ValueError("request")
+        result=provision(raw)
         if not isinstance(result,dict) or set(result)!={"reviewId","expiresAt","workerReady","attachmentStored","approvalCreated","sent"} or result["workerReady"] is not True or any(result[k] is not False for k in ("attachmentStored","approvalCreated","sent")):raise ValueError("receipt")
         reply(conn,{"ok":True,"result":result})
     except Exception:
@@ -55,7 +65,7 @@ def secure_dir(path):
     if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or s.st_mode&0o022:raise ValueError("directory")
 
 def run(action,data):
-    if action not in ("provision","recover"):raise ValueError("action")
+    if action not in ("preview","provision","recover"):raise ValueError("action")
     for path in ("/opt",ROOT.parent,ROOT,ROOT/"ops"):secure_dir(path)
     executable=ROOT/"ops/commercial-pdf-permanent-provisioner.ts"
     s=os.lstat(executable)
@@ -88,7 +98,7 @@ def main():
     signal.alarm(85)
     try:
         with socket.socket(fileno=os.dup(0)) as conn:
-            handle(conn,pwd.getpwnam("mail-manager-owner").pw_uid,lambda data:run("provision",data))
+            handle(conn,pwd.getpwnam("mail-manager-owner").pw_uid,lambda data:run("provision",data),lambda data:run("preview",data))
     finally:signal.alarm(0)
 
 if __name__=="__main__":
