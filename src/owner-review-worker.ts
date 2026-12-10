@@ -23,6 +23,7 @@ import {createOwnerDraftClient,OWNER_DRAFT_SOCKET} from './owner-draft-reader.ts
 import {createOwnerApprovalClient,OWNER_APPROVAL_SOCKET,createOwnerAttachmentApprovalClient,OWNER_ATTACHMENT_APPROVAL_SOCKET} from './owner-approval-client.ts';
 import {OwnerAttachmentApproval} from './owner-attachment-approval.ts';
 import {OwnerDispatchPlans} from './owner-dispatch-plans.ts';
+import {OwnerDispatchRecovery} from './owner-dispatch-recovery.ts';
 import {createOwnerDispatchClient,OWNER_DISPATCH_SOCKET} from './owner-dispatch-client.ts';
 import {makeOwnerReviewHttp,type OwnerPdfDestinationApi,type OwnerPdfMailApi} from './owner-review-http.ts';
 import {createPermanentPdfClient,previewPermanentPdfDestination,closePermanentPdfReview,PERMANENT_PDF_SOCKET} from './commercial-pdf-permanent-client.ts';
@@ -171,7 +172,14 @@ function main(){
               const dispatchKey=credential('dispatch.key',32);
               try{
                 if(dispatchKey.length!==32||dispatchKey.equals(workerKey)||dispatchKey.equals(signingKey))throw Error('Separate dispatch credential required');
-                dispatch=new OwnerDispatchPlans(sessions,readDraft,createOwnerDispatchClient(),dispatchKey);
+                const recoveryFlag=process.env.MAIL_OWNER_DISPATCH_RECOVERY??'0';
+                if(!['0','1'].includes(recoveryFlag))throw Error('Invalid recovery setting');
+                let recovery:OwnerDispatchRecovery|undefined;
+                if(recoveryFlag==='1'){
+                  const raw=credential('dispatch-recovery.json',4096);
+                  try{recovery=new OwnerDispatchRecovery(db,JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)));}finally{raw.fill(0);}
+                }
+                dispatch=new OwnerDispatchPlans(sessions,readDraft,createOwnerDispatchClient(),dispatchKey,Date.now,recovery);
               }finally{dispatchKey.fill(0);}
             }
           }

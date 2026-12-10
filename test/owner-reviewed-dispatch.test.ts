@@ -58,3 +58,31 @@ test('browser approval and SMTP confirmation remain separate; uncertain transpor
     assert.equal(f.calls(),1);
   }finally{plans.close();f.box.close();}
 });
+
+test('root-pinned recovery creates a fresh browser decision once, even across restart',async()=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const {OwnerDispatchRecovery}=await import('../src/owner-dispatch-recovery.ts');
+  const {attachmentBindingDigest}=await import('../src/owner-attachment-approval.ts');
+  const {commercialPdfBindingSchema}=await import('../src/commercial-pdf-stage.ts');
+  const f=fixture(),db=new DatabaseSync(':memory:'),sessions=new OwnerSessions(async()=>true,()=>now);
+  const token=await sessions.login('f'.repeat(64));assert.ok(token);
+  const b=commercialPdfBindingSchema.parse({purpose:'commercial-pdf-storage-v1',reviewId:'a'.repeat(64),draftId:f.draft.id,draftDigest:f.draft.digest,attachment:f.manifest.attachment,expiresAt:f.manifest.expiresAt});
+  db.exec('CREATE TABLE owner_attachment_approvals(draft_id TEXT,binding TEXT,binding_digest TEXT,digest TEXT,decided_at INTEGER,expires_at INTEGER,state TEXT)');
+  db.prepare('INSERT INTO owner_attachment_approvals VALUES(?,?,?,?,?,?,?)').run(f.draft.id,JSON.stringify(b),attachmentBindingDigest(b),f.draft.digest,now-1,now+1000,'consumed');
+  const permit={purpose:'owner-dispatch-recovery-v1',recoveryId:'b'.repeat(64),manifest:f.manifest,expiresAt:now+60000};
+  const recovery=new OwnerDispatchRecovery(db,permit,()=>now);
+  let calls=0;
+  const make=()=>new OwnerDispatchPlans(sessions,async()=>f.draft,async()=>{calls++;throw Error('synthetic preclaim failure');},f.key,()=>now,new OwnerDispatchRecovery(db,permit,()=>now));
+  const plans=make();
+  try{
+    assert.equal(await plans.recover('unrelated',token),null);
+    const p=await plans.recover(f.draft.id,token);assert.ok(p);
+    const v=await plans.preview(p.planId,token);
+    assert.equal(calls,0);
+    await assert.rejects(plans.dispatch(p.planId,token,'0'.repeat(64)));assert.equal(calls,0);
+    await assert.rejects(plans.dispatch(p.planId,token,v.csrf));assert.equal(calls,1);
+    assert.throws(()=>recovery.available(f.draft.id));
+    const restarted=make();try{await assert.rejects(restarted.recover(f.draft.id,token));assert.equal(calls,1);}finally{restarted.close();}
+    assert.throws(()=>new OwnerDispatchRecovery(db,{...permit,expiresAt:f.manifest.expiresAt+1},()=>now));
+  }finally{plans.close();db.close();f.box.close();}
+});

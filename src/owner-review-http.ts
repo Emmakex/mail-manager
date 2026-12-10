@@ -53,7 +53,7 @@ async function form(req:IncomingMessage,keys:string[],alternate?:string[]){
   const params=new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
   return exact(params,alternate&&params.has('reviewId')?alternate:keys);
 }
-export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>,pdfStorage?:Pick<CommercialPdfConsent,'review'|'decide'>,pdfFlow?:Pick<CommercialPdfStorageFlow,'previewStart'|'start'|'review'|'decide'|'store'>,pdfDestination?:OwnerPdfDestinationApi,pdfMail?:OwnerPdfMailApi,dispatch?:Pick<OwnerDispatchPlans,'offer'|'preview'|'dispatch'>){
+export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,now=Date.now,publish?:OwnerApprovalPublisher,requireEdgeSource=false,pdfLab?:Pick<PdfOwnerReviewLab,'review'|'decide'>,pdfPilot?:Pick<PdfOwnerPilot,'review'|'decide'>,pdfStorage?:Pick<CommercialPdfConsent,'review'|'decide'>,pdfFlow?:Pick<CommercialPdfStorageFlow,'previewStart'|'start'|'review'|'decide'|'store'>,pdfDestination?:OwnerPdfDestinationApi,pdfMail?:OwnerPdfMailApi,dispatch?:Pick<OwnerDispatchPlans,'offer'|'preview'|'dispatch'>&Partial<Pick<OwnerDispatchPlans,'recover'>>){
   if(dispatch&&(!publish||!requireEdgeSource))throw Error('Separate owner dispatch mode required');
   if(pdfMail&&(!pdfFlow||!pdfDestination||!requireEdgeSource))throw Error('Separate permanent attachment mode required');
   if(pdfDestination&&!pdfFlow)throw Error('Destination review requires storage flow');
@@ -196,6 +196,10 @@ export function makeOwnerReviewHttp(sessions:OwnerSessions,plans:OwnerReviewApi,
             const draftId=uuid.parse(exact(url.searchParams,['draftId']).draftId);
             stage='draft_review';
             if(forceLogin||!sessions.authenticated(token))return loginForm(res,draftId,source,cookieValue(req.headers.cookie,PRELOGIN));
+            if(dispatch?.recover){
+              const p=await dispatch.recover(draftId,token);
+              if(p){if(!sessions.authenticated(token)||p.expiresAt<=now())return deny(403);return redirect(res,'/owner/dispatch-review?planId='+hex.parse(p.planId));}
+            }
             return html(res,200,beginPage(draftId,sessions.issue(token,{purpose:'begin',draftId})));
           }
           stage='commercial_review';
