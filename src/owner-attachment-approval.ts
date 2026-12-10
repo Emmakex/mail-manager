@@ -57,6 +57,8 @@ export class OwnerAttachmentApproval{
     const id=randomBytes(32).toString('hex'),expires=Math.min(b.expiresAt,this.#now()+600000);
     this.#db.exec('BEGIN IMMEDIATE');
     try{
+      if(this.#db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='owner_review_plans'").get()&&
+        this.#db.prepare("SELECT 1 FROM owner_review_plans WHERE draft_id=? AND (state='consumed' OR (state='pending' AND expires_at>?))").get(b.draftId,this.#now()))throw deny();
       this.#db.prepare("UPDATE owner_attachment_approvals SET state='expired' WHERE draft_id=? AND state='pending' AND expires_at<=?").run(b.draftId,this.#now());
       this.#db.prepare("INSERT INTO owner_attachment_approvals VALUES(?,?,?,?,?,?,?,'pending',NULL)").run(id,b.draftId,b.draftDigest,JSON.stringify(b),attachmentBindingDigest(b),owner,expires);
       this.#db.exec('COMMIT');
