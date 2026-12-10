@@ -155,7 +155,7 @@ class Platform implements CommercialJobPlatform{
     if(process.env.MAIL_COMMERCIAL_DYNAMIC_POLICY==='1'){
       if(ds.gid!==id.storageGid||show('mail-commercial-pdf-draft.socket','ActiveState')!=='active'||
         show('mail-commercial-pdf-draft.socket','Triggers')!=='mail-commercial-pdf-draft.service'||
-        !show('mail-commercial-pdf-draft.service','Environment').split(/\\s+/).includes('MAIL_COMMERCIAL_DRAFT_DYNAMIC=1'))throw deny();
+        !show('mail-commercial-pdf-draft.service','Environment').split(/\s+/).includes('MAIL_COMMERCIAL_DRAFT_DYNAMIC=1'))throw deny();
     }
   }
   async claim(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_CLAIM');
@@ -224,7 +224,7 @@ class Platform implements CommercialJobPlatform{
   }
   async disarmExpiry(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_DISARM_EXPIRY');active(job);stop(TIMER+'.timer');removeRegular(J+'/active.json',0o600);syncDir(J);}
 }
-async function cleanup(reviewId:string){
+async function cleanup(reviewId:string,quiet=false){
   const m=markerSchema.parse(json(J+'/active.json'));
   if(m.reviewId!==reviewId)throw deny();
   // Validate historical permit at a time just before its deadline; never
@@ -237,7 +237,7 @@ async function cleanup(reviewId:string){
   for(const fn of [()=>p.stopSocket(job),()=>p.retractReady(job),()=>p.stopInstances(job),()=>p.assertQuiescent(job)])try{await fn();}catch{failed=true;}
   if(failed)throw deny();
   await p.removeCredentialsAndUnit(job);await p.disarmExpiry(job);
-  console.log('COMMERCIAL_JOB_CLEANUP_OK');
+  if(quiet)console.error('COMMERCIAL_JOB_CLEANUP_OK');else console.log('COMMERCIAL_JOB_CLEANUP_OK');
 }
 // The same certified OS adapter is used by the separately installed permanent
 // provisioner. No browser/MCP call can construct it; the private entrypoint
@@ -285,7 +285,7 @@ export function createPermanentSystemdPlatform():PermanentCommercialPdfPlatform{
       // If the marker exists, only the matching exact job can be cleaned.
       // If expiry already removed it (or a reboot cleared /run), prove
       // complete absence below; never synthesize ownership to remove files.
-      if(!absent(J+'/active.json')){active(job);await cleanup(job.reviewId);}
+      if(!absent(J+'/active.json')){active(job);await cleanup(job.reviewId,true);}
       const paths=[J+'/active.json',job.directory,R+'/worker.sock',GATE,GATE+'.tmp',DRAFT_BINDING,
         U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE];
       if(!paths.every(absent)||instances().length)throw deny();
