@@ -120,6 +120,7 @@ jobs:
         run: |
           bash -n ops/ovh-mail-owner-phase16-stage.sh
           bash -n ops/ovh-mail-owner-phase16-activate.sh
+          bash -n ops/ovh-mail-owner-self-mailbox-pilot.sh
           python3 -m py_compile ops/owner-attachment-approval-broker.py ops/owner-reviewed-dispatch-broker.py
           node --check ops/publish-owner-attachment-approval.ts
           node --check ops/owner-reviewed-dispatch-worker.ts
