@@ -89,3 +89,13 @@ export function pdfMailReviewPage(p:Awaited<ReturnType<import('./owner-attachmen
 export function pdfStoredMailLink(planId:string,detail:string){
   return page('PDF almacenado','<section class="panel"><h1>PDF almacenado</h1><p>'+escape(detail)+'</p><p>No se ha autorizado ni enviado ningún correo.</p><p><a class="link" href="/owner/pdf-mail-review?planId='+escape(planId)+'">Revisar correo con PDF</a></p></section>',true);
 }
+
+/** Send is a second explicit action, never implicit in approval. */
+export function approvedMailSendLink(planId:string){
+  return page('Correo aprobado','<section class="panel"><h1>Correo aprobado</h1><p>La autorización individual está registrada. Todavía no se ha enviado el correo.</p><p><a class="link" href="/owner/dispatch-review?planId='+escape(planId)+'">Revisar y confirmar envío</a></p></section>',true);
+}
+export function ownerDispatchReviewPage(p:Awaited<ReturnType<import('./owner-dispatch-plans.ts').OwnerDispatchPlans['preview']>>){
+  const pair=(label:string,value:string)=>'<div><dt>'+escape(label)+'</dt><dd>'+visible(value)+'</dd></div>';
+  const a=p.manifest.attachment;
+  return page('Confirmar envío único','<section class="panel"><div class="eyebrow">Envío comercial</div><h1>Confirmar envío único</h1><p class="notice">Al confirmar se realizará un único intento de envío real al destinatario indicado. No hay reintentos automáticos. La aceptación SMTP no confirma la entrega.</p><dl class="meta">'+pair('Remitente',p.from)+pair('Destinatario',p.to)+pair('Asunto',p.subject)+pair('Borrador',p.manifest.id)+pair('SHA-256 del borrador',p.manifest.digest)+(a?pair('Archivo',a.filename)+pair('Tamaño',String(a.size)+' bytes')+pair('SHA-256 del PDF',a.sha256):pair('Adjunto','Sin adjunto'))+pair('Válido hasta',new Date(p.expiresAt).toISOString())+'</dl><h2>Mensaje exacto</h2><div class="message" dir="auto">'+visible(p.body)+'</div><form method="post" action="/owner/dispatch">'+field('planId',p.planId)+field('csrf',p.csrf)+'<button type="submit">Confirmar un envío real</button></form></section>',true);
+}
