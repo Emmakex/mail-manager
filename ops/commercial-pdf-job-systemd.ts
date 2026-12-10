@@ -19,7 +19,7 @@ import {commercialDestinationHost,planCommercialDestination,issueReviewedCommerc
 import * as z from 'zod/v4';
 const R='/run/mail-pdf-storage',J=R+'/jobs',U='/run/systemd/system',RT='/opt/mail-manager-pdf-storage/current';
 const SLICE='mailpdfjob.slice',TIMER='mail-commercial-pdf-job-expiry',SOCKET='mail-commercial-pdf-storage.socket',SERVICE='mail-commercial-pdf-storage@.service';
-const INSTANCE='mail-commercial-pdf-storage@job.service',GATE=R+'/worker-gate.json';
+const INSTANCE='mail-commercial-pdf-storage@job.service',GATE=R+'/worker-gate.json',DRAFT_BINDING=R+'/draft-binding.json';
 const deny=()=>Error('Commercial PDF systemd operation unavailable; reconcile.');
 const env={PATH:'/usr/sbin:/usr/bin:/sbin:/bin',LANG:'C',LC_ALL:'C',SYSTEMD_PAGER:'cat',SYSTEMD_COLORS:'0'};
 const socketTemplate="# Disabled candidate: do not install/start until separately approved.\n[Socket]\nListenStream=/run/mail-pdf-storage/worker.sock\nAccept=no\nService=mail-commercial-pdf-storage@job.service\nSocketUser=root\nSocketGroup=mail-manager-owner\nSocketMode=0660\nRemoveOnStop=yes\nBacklog=1\nTriggerLimitIntervalSec=15min\nTriggerLimitBurst=1\n";
@@ -59,6 +59,15 @@ function identities(){
   const num=(name:string,flag:string)=>{const s=run('/usr/bin/id',[flag,name]);if(!/^[1-9][0-9]*$/.test(s)||Number(s)>=4294967295)throw deny();return Number(s);};
   const ownerUid=num('mail-manager-owner','-u'),ownerGid=num('mail-manager-owner','-g'),storageUid=num('mail-pdf-storage','-u'),storageGid=num('mail-pdf-storage','-g');
   if(ownerUid===storageUid)throw deny();return {ownerUid,ownerGid,storageUid,storageGid};
+}
+function draftReaderGid(){
+  const raw=run('/usr/bin/id',['-g','mail-manager']);
+  if(!/^[1-9][0-9]*$/.test(raw)||Number(raw)>=4294967295)throw deny();
+  return Number(raw);
+}
+function draftBinding(job:WorkerJob){
+  const permit=parseCommercialStoragePermit(JSON.parse(job.permitJson),job.expiresAt-1);
+  return {draftId:permit.binding.draftId,draftDigest:permit.binding.draftDigest,expiresAt:job.expiresAt};
 }
 function rootBase(){
   if(process.getuid?.()!==0||process.cwd()!==RT||process.env.MAIL_COMMERCIAL_JOB_OPERATOR!=='1')throw deny();
@@ -139,10 +148,15 @@ class Platform implements CommercialJobPlatform{
       unitPaths:()=>run('/usr/bin/systemd-analyze',['unit-paths']).split('\n').filter(Boolean),
       stage:code=>console.error('COMMERCIAL_JOB_PREFLIGHT_'+code)
     });
-    if(instances().length||![J+'/active.json',J+'/claims/'+job.reviewId,job.directory,R+'/worker.sock',GATE,GATE+'.tmp',U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE].every(absent))throw deny();
+    if(instances().length||![J+'/active.json',J+'/claims/'+job.reviewId,job.directory,R+'/worker.sock',GATE,GATE+'.tmp',DRAFT_BINDING,U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE].every(absent))throw deny();
     const id=identities();if(id.ownerUid!==job.ownerUid||id.storageUid!==job.storageUid||id.ownerGid!==this.#ownerGid)throw deny();
     // Require a functioning separate draft socket before network activation.
     const ds=lstatSync(R+'/draft.sock');if(!ds.isSocket()||ds.uid!==0||(ds.mode&0o7777)!==0o660)throw deny();
+    if(process.env.MAIL_COMMERCIAL_DYNAMIC_POLICY==='1'){
+      if(ds.gid!==id.storageGid||show('mail-commercial-pdf-draft.socket','ActiveState')!=='active'||
+        show('mail-commercial-pdf-draft.socket','Triggers')!=='mail-commercial-pdf-draft.service'||
+        !show('mail-commercial-pdf-draft.service','Environment').split(/\\s+/).includes('MAIL_COMMERCIAL_DRAFT_DYNAMIC=1'))throw deny();
+    }
   }
   async claim(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_CLAIM');
     create(J+'/claims/'+job.reviewId,'consumed\n');syncDir(J+'/claims');
@@ -157,6 +171,11 @@ class Platform implements CommercialJobPlatform{
   async stage(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_STAGE');
     active(job);mkdirSync(job.directory,{mode:0o750});fs.chownSync(job.directory,0,this.#ownerGid);fs.chmodSync(job.directory,0o750);
     create(job.permitPath,job.permitJson);
+    if(process.env.MAIL_COMMERCIAL_DYNAMIC_POLICY==='1'){
+      // Exact real-draft binding, readable only by the separate ledger
+      // reader. The storage UID can only query its dedicated Unix socket.
+      create(DRAFT_BINDING,JSON.stringify(draftBinding(job)),0o640,draftReaderGid());syncDir(R);
+    }
     const key=read(R+'/worker.key',32);try{if(key.length!==32)throw deny();create(job.keyPath,key);}finally{key.fill(0);}
     create(U+'/'+SERVICE,serviceText(job),0o644);create(U+'/'+SOCKET,socketTemplate,0o644);create(U+'/'+SLICE,sliceText(job),0o644);
     syncDir(job.directory);syncDir(U);
@@ -190,6 +209,11 @@ class Platform implements CommercialJobPlatform{
   }
   async removeCredentialsAndUnit(job:WorkerJob){console.error('COMMERCIAL_JOB_STAGE_REMOVE_CREDENTIALS_AND_UNIT');
     active(job);await this.assertQuiescent(job);
+    if(!absent(DRAFT_BINDING)){
+      const gid=draftReaderGid(),binding=json(DRAFT_BINDING,1024,0,gid,0o640);
+      if(JSON.stringify(binding)!==JSON.stringify(draftBinding(job)))throw deny();
+      removeRegular(DRAFT_BINDING,0o640,gid);syncDir(R);
+    }
     for(const [name,expected] of [[SERVICE,serviceText(job)],[SOCKET,socketTemplate],[SLICE,sliceText(job)]])if(!absent(U+'/'+name)){exactFile(U+'/'+name,expected);unlinkSync(U+'/'+name);}
     if(!absent(job.directory)){
       directory(job.directory,0o750,this.#ownerGid);
@@ -262,7 +286,7 @@ export function createPermanentSystemdPlatform():PermanentCommercialPdfPlatform{
       // If expiry already removed it (or a reboot cleared /run), prove
       // complete absence below; never synthesize ownership to remove files.
       if(!absent(J+'/active.json')){active(job);await cleanup(job.reviewId);}
-      const paths=[J+'/active.json',job.directory,R+'/worker.sock',GATE,GATE+'.tmp',
+      const paths=[J+'/active.json',job.directory,R+'/worker.sock',GATE,GATE+'.tmp',DRAFT_BINDING,
         U+'/'+SOCKET,U+'/'+SERVICE,U+'/'+SLICE];
       if(!paths.every(absent)||instances().length)throw deny();
       assertCommercialJobUnitsIdle({
