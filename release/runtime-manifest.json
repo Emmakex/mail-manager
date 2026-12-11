@@ -904,12 +904,12 @@
     },
     {
       "path": "package-lock.json",
-      "gitBlob": "05a6b7f8ce5fd935a478db02251757fe887038d6",
+      "gitBlob": "db6eaa51c571e250484f4f636071f4c679485716",
       "mode": "100644"
     },
     {
       "path": "package.json",
-      "gitBlob": "26a9696ee394146f9893242ffc1e97325803ad6a",
+      "gitBlob": "fbbb88a158fea69356f64b9d55331723ed33c4ec",
       "mode": "100644"
     },
     {
@@ -1446,6 +1446,14 @@
       "ops/owner-reviewed-dispatch-worker.ts",
       "ops/owner-reviewed-dispatch-broker.py",
       "src/owner-reviewed-dispatch.ts"
+    ]
+  },
+  "releaseVersion": "0.4.0",
+  "versionMetadata": {
+    "previous": "0.3.2",
+    "files": [
+      "package.json",
+      "package-lock.json"
     ]
   }
 }

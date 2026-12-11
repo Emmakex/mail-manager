@@ -1,36 +1,30 @@
-# Mail Manager 0.4.0-rc.1 — consolidation candidate
+# Mail Manager 0.4.0 — stable source release
 
-This is a release candidate profile, not a published stable version or installation authorization. The npm package remains at 0.3.2 pending final release review.
+This version consolidates the approval-only runtime and the individually owner-enabled commercial first-contact overlay. It is a source release, not a fresh installation or authorization to contact any recipient.
 
-## Evidence and scope
+## Evidence
 
-The post-pilot runtime was installed from ce72dc89eb32dc617dd420b917f3d262c79812a2 plus the 12 reported live source-file updates for JSON formatting, systemd recovery, PDF diagnostics, private credential ACLs and single-use dispatch recovery. The source inventory is generated from c40a499556cc58032310295ea48f45c9f7660087 with the self-mailbox pilot installer excluded (it was separately staged under the pilot directory, not copied into the runtime). The underlying 285-file candidate was verified against OVH on 2026-12-10; this overlay adds one source file and changes three. Its 286-file inventory has not been installed or verified on OVH.
-
-The full repository retains historical diagnostic code, fixtures and tests. The archive retains the existing src/ops dependency closure, including dormant lab modules, rather than deleting unverified dependencies. It is not a minimal clean-room runtime. The manifest excludes the pilot installer; historical scripts in the archive are not an activation instruction. No production config, credentials, database, PDF, node_modules or Caddy private config is packaged.
+- Approval-only candidate 65a576240f68f89f2e6b6c2393719c26c2d60c7a: CI 48622864584 passed. The operator verified all 285 inventoried runtime files against OVH, eight permanent services active, dispatch disabled, and reproducible archive SHA-256 9a04493ab12970883fe93c424792f326385b0355da0cb7a6211712b281943bb7 on 2026-12-10.
+- Commercial overlay ef097f6c83225c4394c214c61e9c35371627a2de: CI 48627395888 passed. Operator 1e15fd7483b684a37c0cd2404c22c4db9ab948bb, CI 48628596993 passed. Owner reported staged then explicitly activated three dedicated brands, exact Caddy delta verified and no email sent by operator.
+- The internal test was accepted by SMTP and independently matched in INBOX. Received attachment bytes were not independently inspected. First external delivery is not yet demonstrated.
+- This release changes package version metadata from 0.3.2 to 0.4.0, without dependency changes. The live runtime still has the preceding package metadata; no claim of complete 286-file parity after commercial activation is made.
 
 ## Build and verification
-
-From this repository root, offline:
 
     python3 release/build-runtime.py --root . --archive /tmp/mail-manager-runtime.tar
     python3 release/build-runtime.py --root .
 
-The builder checks every pinned file, emits a deterministic uncompressed tar and prints its SHA-256. A second build from the same source must be byte-identical. Locked dependencies must be provisioned separately. The verifier may also be run against the existing runtime by an authorized operator with read access; it checks listed file content, not systemd flags, filesystem ownership, unlisted files or live config. It does not deploy.
+The source inventory pins 286 files. The archive is deterministic and excludes the separately staged self-mailbox pilot installer, production configuration, credentials, databases, actual mail, PDF files and node_modules. The existing source/ops closure retains dormant historical lab modules and operator scripts for reproducibility and audit; this is not a minimal clean-room runtime. Do not execute historical lab installers in production. Locked dependencies are provisioned separately.
 
-## Required production profile
+GitHub Actions checks the pinned inventory and two independent archive builds. On an explicitly marked main merge for v0.4.0, the publication job runs only after successful CI and publishes the archive, checksum and inventory. No deployment job or SMTP action is included.
 
-- MCP authenticated read/prepare, permanent PDF capture/storage and owner approval remain enabled only where already authorized.
-- Owner dispatch and recovery flags off; dispatch socket and pilot routes absent.
-- Existing independent identities, exact host policy, owner ingress, one-use controls and receipt history preserved.
-- No production commercial send capability is enabled. This overlay adds a separately gated, disabled-by-default commercial profile; see [commercial dispatch candidate](commercial-dispatch.md).
-- The one-use internal pilot has been closed. The SMTP receipt and IMAP receipt were verified separately; received attachment bytes were not independently inspected. Prior uncertain outcomes remain intact.
+## Security and operations
 
-## Remaining release gates
+- Default distribution is disabled for dispatch. Commercial sending must be separately configured by an authorized operator and requires independent browser review and final confirmation for each exact draft.
+- Existing OVH activation was explicitly authorized for the three dedicated groups. Emmake retains Gmail. Direct MCP sending stays disabled.
+- Exact signed grant, root approval, attachment hash, configured brand/sender, suppression, durable one-use reservation and atomic outbox claim are enforced. No automatic retries or bulk sending.
+- Recovery mode stays disabled for the commercial profile. Preserve all uncertain outcomes. No reset or reuse of old permissions.
+- Repeat outreach to a previously reserved lead or recipient requires a separate reviewed follow-up design. Public contact information is not itself proof of permission to send; assess applicable contact rules and consent separately.
+- Use [commercial dispatch](commercial-dispatch.md) for scope and activation/disable evidence. New installations, full fresh-host promotion, rollback rehearsal and complete independent security review are not certified by this source release.
 
-1. Verify complete live source parity, active service flags and private boundary configuration against the inventory.
-2. Review dormant laboratory code and the dependency graph before any minimal distribution or main merge. Preserve history.
-3. Prepare transactional release promotion and rollback preserving all persistent databases, stage files, root approvals and credentials; no replay or reset.
-4. Implement and review the separately authorized exact commercial dispatch profile (per recipient, draft digest, owner consent, suppression and no automatic retry), with no change to default disabled mode.
-5. Separate owner approval for merge, release/deployment and each actual commercial send. A passing CI is not authorization.
-
-No change to live services is performed by this branch.
+Copyright (c) 2026 Eduardo Yauri. All rights reserved. See LICENSE.
