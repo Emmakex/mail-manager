@@ -1,0 +1,8 @@
+# Candidate. Independent cleanup only; no retries of commercial actions.
+[Timer]
+OnBootSec=60s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=mail-commercial-pdf-provision-recover.service
+[Install]
+WantedBy=timers.target

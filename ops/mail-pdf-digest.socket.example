@@ -1,0 +1,16 @@
+# Candidate only; not installed or enabled.
+[Unit]
+Description=Private Mail Manager PDF digest socket
+[Socket]
+ListenStream=/run/mail-pdf-digest.sock
+SocketUser=root
+SocketGroup=mail-manager-oauth
+SocketMode=0660
+Accept=yes
+MaxConnections=1
+Backlog=2
+RemoveOnStop=yes
+TriggerLimitIntervalSec=60s
+TriggerLimitBurst=5
+[Install]
+WantedBy=sockets.target

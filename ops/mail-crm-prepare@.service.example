@@ -1,0 +1,38 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+# Existing remote-only credential copied explicitly by root, never the local send token.
+[Unit]
+Description=Private CRM preparation connection %i
+Wants=network-online.target
+After=network-online.target mail-manager-remote.service systemd-tmpfiles-setup.service
+[Service]
+Type=exec
+User=mail-crm
+Group=mail-crm
+WorkingDirectory=/opt/mail-crm
+EnvironmentFile=/etc/mail-crm/prepare-broker.env
+LoadCredential=google.json:/etc/mail-crm/google.json
+LoadCredential=remote-token:/etc/mail-crm/prepare-remote-token
+ExecStart=/usr/bin/python3 -B /opt/mail-crm/bridge/crm_prepare_broker.py
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+UnsetEnvironment=MAIL_MANAGER_LOCAL_TOKEN MAIL_MANAGER_REMOTE_TOKEN MAIL_CRM_REVIEWED_SEND_ENABLED MAIL_CRM_DRIVE_PDF_ENABLED MAIL_CRM_DRIVE_FOLDER_ID MAIL_MANAGER_CONFIG MAIL_MANAGER_OUTBOX MAIL_MANAGER_SEND_ENABLED MAIL_MANAGER_REVIEWED_SEND_ENABLED MAIL_MANAGER_STAGING_TOKEN PYTHONPATH PYTHONHOME HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/run/mail-crm-execution
+InaccessiblePaths=/etc/mail-manager /etc/mail-manager-oauth /var/lib/mail-manager
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=128M
+TasksMax=16
+RuntimeMaxSec=50s
+TimeoutStopSec=5s

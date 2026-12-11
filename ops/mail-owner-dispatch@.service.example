@@ -1,0 +1,34 @@
+# Candidate only; disabled until separately reviewed OVH activation.
+[Service]
+Type=exec
+User=mail-manager
+Group=mail-manager
+WorkingDirectory=/opt/mail-manager-pdf-storage/current
+ExecStart=/usr/bin/python3 -I -B /opt/mail-manager-pdf-storage/current/ops/owner-reviewed-dispatch-broker.py
+EnvironmentFile=/etc/mail-manager/staging.env
+Environment=MAIL_OWNER_DISPATCH_ENABLED=0
+LoadCredential=dispatch.key:/var/lib/mail-manager-pdf-provisioner/dispatch.key
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/var/lib/mail-manager
+InaccessiblePaths=/etc/mail-manager/approvals /etc/mail-manager-oauth /etc/mail-manager-owner /etc/mail-crm /var/lib/mail-manager-owner /var/lib/mail-manager-pdf-storage /var/lib/mail-manager-pdf-provisioner /var/lib/mail-manager-pdf-attachments
+UnsetEnvironment=MAIL_MANAGER_SEND_ENABLED MAIL_MANAGER_REVIEWED_SEND_ENABLED NODE_OPTIONS HTTP_PROXY HTTPS_PROXY ALL_PROXY
+TasksMax=32
+MemoryMax=256M
+RuntimeMaxSec=65s
+KillMode=control-group
+Restart=no

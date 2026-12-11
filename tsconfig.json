@@ -7,11 +7,24 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
   "include": [
     "src/**/*.ts",
     "test/**/*.ts",
-    "ops/approve-reviewed.ts"
+    "ops/approve-reviewed.ts",
+    "ops/publish-owner-approval.ts",
+    "ops/owner-approval-lab.ts",
+    "ops/owner-live-readonly-probe.ts",
+    "ops/commercial-pdf-storage-worker.ts",
+    "ops/commercial-pdf-storage-cleanup.ts",
+    "ops/commercial-pdf-draft-worker.ts",
+    "ops/commercial-pdf-synthetic-policy.ts",
+    "ops/commercial-pdf-job-systemd.ts",
+    "ops/commercial-pdf-capture-policy.ts",
+    "ops/commercial-pdf-permanent-provisioner.ts",
+    "ops/publish-owner-attachment-approval.ts",
+    "ops/owner-reviewed-dispatch-worker.ts"
   ]
 }

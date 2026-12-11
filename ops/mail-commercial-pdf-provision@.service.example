@@ -1,0 +1,26 @@
+# Candidate. Root systemd control is intentional; never expose this socket publicly.
+[Service]
+Type=exec
+User=root
+Group=root
+WorkingDirectory=/opt/mail-manager-pdf-storage/current
+ExecStart=/usr/bin/python3 -I -B /opt/mail-manager-pdf-storage/current/ops/commercial-pdf-permanent-broker.py
+Environment=MAIL_COMMERCIAL_PERMANENT_BROKER_ENABLED=0
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/run/mail-pdf-storage /run/lock /run/systemd/system /var/lib/mail-manager-pdf-provisioner
+ReadOnlyPaths=/var/lib/mail-manager-pdf-attachments
+InaccessiblePaths=/etc/mail-manager /etc/mail-manager-oauth /etc/mail-manager-owner /etc/mail-crm /var/lib/mail-manager /var/lib/mail-manager-owner
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UnsetEnvironment=NODE_OPTIONS HTTP_PROXY HTTPS_PROXY ALL_PROXY MAIL_MANAGER_SEND_ENABLED MAIL_MANAGER_REVIEWED_SEND_ENABLED
+TasksMax=32
+MemoryMax=256M
+RuntimeMaxSec=90s
+KillMode=control-group
+Restart=no

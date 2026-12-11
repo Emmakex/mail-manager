@@ -44,4 +44,4 @@ Public source code only. Never commit credentials, private mailbox data, actual 
 
 ## Status
 
-Architecture baseline only. No live mailbox connectivity, MCP server, SMTP execution or CRM synchronization is certified yet.
+Version **0.4.0** consolidates authenticated MCP reads and draft preparation, direct PDF storage, independent owner approval and reviewed first-contact dispatch. One internal SMTP delivery with matching IMAP receipt was verified. The dedicated commercial browser channel was activated by the owner on OVH on 2026-12-10; direct MCP sending remains disabled. First external delivery and repeat-contact support remain unverified/not implemented respectively. See [release profile](release/README.md), [commercial dispatch](release/commercial-dispatch.md) and [technical evidence](docs/commercial-pdf-attachments.md). Publishing source does not install or activate it.

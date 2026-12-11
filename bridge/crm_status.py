@@ -7,7 +7,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
-from crm_outbox import snapshot, draft_reference, prepare_result, receipt_reference, receipt_result, matches, UUID
+from crm_outbox import snapshot, draft_reference, prepare_result, receipt_reference, receipt_result, matches, UUID, check_draft_contact
 from crm_reply import expected_reply, match_reply
 from crm_contact import gmail_contact, contact_result, valid_contact_args
 from crm_reviewed_send import reviewed_reference, verified_submission
@@ -180,11 +180,22 @@ def summarize_selected(payload, brand, ref, validity):
 
 def process_queue(read, write, status_check, inbox_check=None, selected_check=None,
                   commercial_read=None, prepare_check=None, receipt_check=None, contact_check=None, send_check=None,
-                  attachment_check=None):
+                  attachment_check=None, only_prepare=None):
     # One request per invocation bounds IMAP work and preserves timer fairness.
     rows = read("A1:F200")
-    jobs = list(pending_jobs(rows, allow_reviewed=send_check is not None and receipt_check is not None and commercial_read is not None,
-                             allow_drive=attachment_check is not None))[:1]
+    if only_prepare is None:
+        jobs = list(pending_jobs(rows, allow_reviewed=send_check is not None and receipt_check is not None and commercial_read is not None,
+                                 allow_drive=attachment_check is not None))[:1]
+    else:
+        # Exact whole pending row, not just a mutable ID. Never fall through to
+        # another job or to the optional reviewed-send/attachment branches.
+        if (not isinstance(only_prepare,list) or len(only_prepare)!=6 or
+                only_prepare[1]!="mail_prepare_draft" or only_prepare[3]!="Pendiente" or
+                send_check is not None or attachment_check is not None):
+            raise ValueError("Invalid targeted preparation")
+        jobs=[(n,j) for n,j in pending_jobs(rows) if j==only_prepare]
+        if len(jobs)!=1:
+            raise ValueError("Targeted preparation changed")
     count = 0
     for number, job in jobs:
         try:
@@ -195,17 +206,57 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
             elif job[1] == "mail_read_message" and selected_check is not None:
                 ref, validity = resolve_selection(rows, job)
                 result = summarize_selected(selected_check(job[2], ref["uid"], validity), job[2], ref, validity)
-            elif job[1] == "mail_prepare_draft" and commercial_read is not None and prepare_check is not None:
+            elif job[1] == "mail_prepare_draft" and commercial_read is not None and prepare_check is not None and contact_check is not None:
                 ref = draft_reference(job[4])
-                outreach, leads = commercial_read()
-                args, digest = snapshot(outreach, leads, job[2], ref["outreach"])
-                if digest != ref["snapshot"]:
+                def fresh_draft():
+                    outreach, leads = commercial_read()
+                    args, digest = snapshot(outreach, leads, job[2], ref["outreach"])
+                    if digest != ref["snapshot"]:
+                        raise ValueError("Draft snapshot changed")
+                    return args
+                args = fresh_draft()
+                contact_args = {"to":args["to"],"leadId":args["leadId"]}
+                check_draft_contact(contact_check(contact_args))
+                if fresh_draft() != args:
                     raise ValueError("Draft snapshot changed")
-                # Recheck queue before the persistent reservation. No atomic cross-system CAS.
                 current = read(f"A{number}:F{number}")
                 if len(current) != 1 or row6(current[0]) != job:
                     continue
-                result = json.dumps(prepare_result(prepare_check(args), args, ref), separators=(",", ":"), ensure_ascii=False)
+                # A crash or lost response after this marker must not requeue a reservation.
+                # Same-digest reservations remain idempotent in the ledger, but recovery
+                # must reconcile the original reference, not reserve another contact.
+                marker = ["Error",json.dumps({**ref,"estado":"reservation_started",
+                           "requiere_revision":True,"no_reintentar":True,"envio_autorizado":False},
+                           separators=(",",":")),datetime.now(timezone.utc).isoformat(timespec="seconds")]
+                write(f"D{number}:F{number}",marker)
+                job = job[:3] + marker
+                current = read(f"A{number}:F{number}")
+                if len(current) != 1 or row6(current[0]) != job:
+                    continue
+                fresh_rows = read("A1:F200")
+                if len(fresh_rows)<number or row6(fresh_rows[number-1])!=job or sum(bool(r) and r[0]==job[0] for r in fresh_rows[1:])!=1:
+                    continue
+                if fresh_draft() != args:
+                    raise ValueError("Draft snapshot changed before reservation")
+                # A final ledger preflight detects another preparation or suppression.
+                # The server still enforces the atomic suppression and uniqueness gates.
+                check_draft_contact(contact_check(contact_args))
+                prepared = prepare_result(prepare_check(args),args,ref)
+                # Preserve the returned UUID/digest even if CRM changed after reservation.
+                # Never mark such a reservation as eligible for linked send.
+                try:
+                    unchanged = fresh_draft() == args
+                except Exception:
+                    unchanged = False
+                if not unchanged:
+                    current = read(f"A{number}:F{number}")
+                    if len(current)==1 and row6(current[0])==job:
+                        result = json.dumps({**prepared,"requiere_revision":True,"no_reintentar":True,
+                                             "crm_snapshot_changed":True},separators=(",",":"),ensure_ascii=False)
+                        write(f"D{number}:F{number}",["Error",result,datetime.now(timezone.utc).isoformat(timespec="seconds")])
+                        count += 1
+                    continue
+                result = json.dumps(prepared,separators=(",",":"),ensure_ascii=False)
             elif job[1] == "mail_get_receipt" and receipt_check is not None:
                 ref, preparation = receipt_reference(job[4], rows, job[2])
                 result = json.dumps(verified_submission(receipt_check(ref["draft_id"]), ref, preparation), separators=(",", ":"), ensure_ascii=False)
@@ -258,6 +309,20 @@ def process_queue(read, write, status_check, inbox_check=None, selected_check=No
             status = "Completado"
         except Exception:
             status = "Error"
+            # Preserve the non-pending reservation marker and original reference on
+            # ambiguous failures; the operator can reconcile the existing ledger.
+            if job[1] == "mail_prepare_draft" and job[3] == "Error":
+                try:
+                    marker = json.loads(job[4])
+                    if marker.get("estado") == "reservation_started":
+                        result = job[4]
+                        current = read(f"A{number}:F{number}")
+                        if len(current)==1 and row6(current[0])==job:
+                            write(f"D{number}:F{number}",["Error",result,datetime.now(timezone.utc).isoformat(timespec="seconds")])
+                            count += 1
+                        continue
+                except (ValueError,TypeError,AttributeError):
+                    pass
             result = ("Envío no confirmado; consultar recibo y revisar aprobación local. Nunca repetir automáticamente." if job[1] == "mail_send_approved" else "Reserva no confirmada; revisar referencia, cambios o reserva existente. No reenviar ni repetir automáticamente." if job[1] == "mail_prepare_draft" else "PDF no verificado; revisar acceso de lectura, carpeta, tamaño y SHA-256." if job[1] == "mail_check_attachment" else "Consulta MCP fallida; revisar servicio y credenciales en OVH")
         # Do not overwrite an altered/moved row. Sheets has no atomic CAS.
         current = read(f"A{number}:F{number}")
@@ -351,7 +416,7 @@ def check_drive_attachment(raw, folder, fetch):
     return {"estado":"verified", "sha256":ref.sha256, "size":ref.size,
             "envio_autorizado":False, "approval_required":True}
 
-def main():
+def run_timer():
     from google.oauth2 import service_account
     from google.auth.transport.requests import AuthorizedSession
     credential = Path(os.environ["CREDENTIALS_DIRECTORY"]) / "google.json"
@@ -396,6 +461,14 @@ def main():
               lambda args: call_readonly(token, "mail_check_contact", args),
               (lambda args: call_local_send(local_token, args, enabled=True)) if allow_reviewed else None,
               (lambda raw: check_drive_attachment(raw, folder, lambda ref: fetch_with_google(info, folder, ref))) if allow_drive else None))
+
+def main():
+    from crm_execution_lock import execution_lock, ExecutionBusy
+    try:
+        with execution_lock():
+            run_timer()
+    except ExecutionBusy:
+        print("CRM execution busy; timer will resume on normal schedule")
 
 if __name__ == "__main__":
     try:

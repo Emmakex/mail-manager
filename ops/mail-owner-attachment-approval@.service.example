@@ -1,0 +1,36 @@
+# Candidate only; verify filesystem isolation on OVH before activation.
+[Unit]
+Description=Private Mail Manager attachment approval connection %i
+[Service]
+Type=exec
+User=root
+Group=root
+WorkingDirectory=/opt/mail-manager-pdf-storage/current
+ExecStart=/usr/bin/python3 -I -B /opt/mail-manager-pdf-storage/current/ops/owner-attachment-approval-broker.py
+Environment=MAIL_OWNER_ATTACHMENT_BROKER_ENABLED=0
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_CHOWN
+AmbientCapabilities=
+TemporaryFileSystem=/etc/mail-manager:ro
+BindPaths=/etc/mail-manager/reviewed
+ReadWritePaths=/etc/mail-manager/reviewed
+ReadOnlyPaths=/var/lib/mail-manager /var/lib/mail-manager-owner /var/lib/mail-manager-pdf-attachments
+InaccessiblePaths=/etc/mail-manager-oauth /etc/mail-crm /etc/mail-manager-owner /var/lib/mail-manager-pdf-storage /var/lib/mail-manager-pdf-provisioner
+MemoryMax=128M
+TasksMax=16
+RuntimeMaxSec=15s
+TimeoutStopSec=3s

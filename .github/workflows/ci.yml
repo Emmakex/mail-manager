@@ -20,10 +20,200 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Dependency license inventory
         run: node --input-type=module -e 'import fs from "node:fs"; const lock=JSON.parse(fs.readFileSync("package-lock.json","utf8")); const allowed=new Set(["MIT","MIT-0","Apache-2.0","ISC","(MIT OR EUPL-1.1+)"]); for(const [p,v] of Object.entries(lock.packages)) if(p){console.log("LICENSE",p,v.version,v.license??"REVIEW_REQUIRED"); if(!allowed.has(v.license))process.exitCode=1;}'
-      - run: bash -n ops/preflight.sh
+      - run: bash -n ops/preflight.sh && bash -n ops/ovh-oauth-preflight.sh && bash -n ops/mail-issuer-lab.sh && bash -n ops/ovh-identity-backup.sh && bash -n ops/ovh-oauth-edge-check.sh
+      - name: Validate exact staged gateway TypeScript outside package context
+        run: |
+          bash -n ops/ovh-mail-prepare-gateway-install.sh
+          python3 -m py_compile ops/mail-private-oauth-smoke.py
+          # Checkout is shallow; fetch the exact already-certified runtime commit.
+          git fetch --no-tags --depth=1 origin 22dd5fbaf23f33c09c0af362a40be6be92ceac75
+          bash ops/ovh-mail-prepare-gateway-install.sh --check-only
+          bash -n ops/ovh-mail-consent-install.sh
+          git fetch --no-tags --depth=1 origin 249c1e47b7d1b8065a99aeb7a451fe4aae6a9e2e
+          bash ops/ovh-mail-consent-install.sh --check-only
+      - name: Validate pinned private owner installer staging
+        run: |
+          bash -n ops/ovh-mail-owner-private-install.sh
+          bash -n ops/ovh-mail-owner-private-recover.sh
+          bash -n ops/ovh-mail-owner-approval-lab.sh
+          bash -n ops/ovh-mail-owner-live-readonly.sh
+          bash -n ops/ovh-mail-owner-browser-upgrade.sh
+          bash -n ops/ovh-mail-owner-edge-preflight.sh
+          bash -n ops/ovh-mail-owner-edge-restricted.sh
+          bash -n ops/ovh-mail-owner-edge-diagnostic.sh
+          bash -n ops/ovh-mail-owner-broker-stage.sh
+          bash -n ops/ovh-mail-owner-broker-boundary.sh
+          bash -n ops/ovh-mail-owner-approval-enable.sh
+          bash -n ops/ovh-mail-pdf-sandbox-lab.sh
+          bash -n ops/ovh-mail-pdf-reference-pilot.sh
+          bash -n ops/ovh-mail-pdf-metadata-pilot.sh
+          python3 -m py_compile ops/pdf-digest-sandbox-probe.py
+          PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_approve.py'
+          python3 -m py_compile ops/owner-approval-boundary-probe.py ops/pdf-digest-broker.py
+          python3 -m py_compile ops/owner-approval-production-guard.py
+          PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_diagnostic.py'
+          PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_restricted.py'
+          PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_candidate.py'
+          python3 -m py_compile ops/owner-live-readonly-guard.py
+          python3 -m py_compile ops/owner-approval-lab-guard.py
+          git fetch --no-tags --depth=1 origin ae8a4baddf72a96559a9b4c6c9ddf124f5abc0e9
+          bash ops/ovh-mail-owner-private-install.sh --check-only
+      - name: Commercial dispatch operator syntax
+        run: bash -n release/ovh-commercial-dispatch.sh
+      - name: Verify pinned post-pilot runtime and reproducible archive
+        run: |
+          python3 release/build-runtime.py --root . --archive "$RUNNER_TEMP/mail-runtime-a.tar"
+          python3 release/build-runtime.py --root . --archive "$RUNNER_TEMP/mail-runtime-b.tar"
+          cmp "$RUNNER_TEMP/mail-runtime-a.tar" "$RUNNER_TEMP/mail-runtime-b.tar"
       - run: npm run check
       - run: npm test
+      - name: Real isolated Chromium HTTPS owner forms
+        timeout-minutes: 2
+        run: |
+          export MAIL_CI_CHROME="$(command -v google-chrome || command -v chromium)"
+          test -x "$MAIL_CI_CHROME"
+          node --check ops/owner-browser-lab.mjs
+          node ops/owner-browser-lab.mjs
+      - name: Recovery operator syntax check
+        run: bash -n ops/ovh-keycloak-admin-recovery.sh
+      - name: Operator migration syntax check
+        run: python3 -m py_compile ops/ovh-mail-prepare-scope.py ops/mail_prepare_scope.py ops/ovh-mail-admin-cleanup.py
+      - name: Temporary admin identity binding tests
+        run: PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_mail_admin_identity.py'
+      - name: Owner approval socket peer and framing tests
+        run: python3 -m unittest discover -s ops -p 'test_owner_approval_broker.py'
+      - name: PDF digest broker peer and framing tests
+        run: python3 -m unittest discover -s ops -p 'test_pdf_digest_broker.py'
+      - name: Synthetic epoch PDF broker integration
+        run: python3 -m unittest discover -s ops -p 'test_pdf_epoch_synthetic_broker.py'
+      - name: Synthetic epoch worker OS isolation
+        timeout-minutes: 2
+        run: bash ops/ci-pdf-epoch-sandbox.sh
+      - name: Separated PDF worker distinct identity isolation
+        timeout-minutes: 2
+        run: bash ops/ci-pdf-separated-isolation.sh
+      - name: PDF channel cancellation and bounded child tests
+        run: python3 -m unittest discover -s ops -p 'test_pdf_channel_cancel.py'
+      - name: Commercial PDF retention lock tests
+        run: python3 -m unittest discover -s ops -p 'test_commercial_pdf_storage_lock.py' && python3 -m py_compile ops/commercial-pdf-storage-cleanup.py
+      - name: Commercial PDF restricted edge candidate tests
+        run: PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_edge_commercial_storage.py'
+      - name: Commercial PDF isolated storage and rollback
+        timeout-minutes: 2
+        run: bash ops/ci-commercial-pdf-isolated.sh --synthetic-only "$(git rev-parse HEAD)"
+      - name: Stable reference inspection installer syntax
+        run: bash -n ops/ovh-mail-commercial-reference-stable.sh
+      - name: Commercial reference inspection installer syntax
+        run: bash -n ops/ovh-mail-commercial-reference-inspection.sh
+      - name: Commercial PDF exact DNS snapshot review
+        run: PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_commercial_pdf_dns_review.py'
+      - name: Commercial PDF pilot installer syntax
+        run: bash -n ops/ovh-mail-commercial-capture-pilot.sh && bash -n ops/ovh-mail-commercial-pdf-pilot.sh && python3 -m py_compile ops/commercial-pdf-job-operator.py ops/commercial-pdf-bpf-query.py ops/commercial-pdf-storage-leaf.py && python3 -m unittest discover -s ops -p 'test_commercial_pdf_bpf_query.py' && python3 -m unittest discover -s ops -p 'test_commercial_pdf_storage_leaf.py' && node --check ops/commercial-pdf-job-systemd.ts
+      - name: Commercial PDF executable syntax checks
+        run: python3 -m py_compile ops/commercial-pdf-storage-broker.py && node --check ops/commercial-pdf-storage-worker.ts
+      - name: Permanent PDF deployment candidate rendering
+        run: |
+          bash -n ops/ovh-mail-commercial-permanent-stage.sh && bash -n ops/ovh-mail-commercial-permanent-activate.sh
+          python3 -m py_compile ops/render-commercial-pdf-permanent.py
+          WORK="$(mktemp -d)"
+          trap 'rm -rf -- "$WORK"' EXIT
+          python3 -I -B ops/render-commercial-pdf-permanent.py ops "$WORK/config" 998
+          test "$(find "$WORK/config/units" -type f | wc -l)" = 10
+          grep -Fx 'Environment=MAIL_OWNER_COMMERCIAL_REUSABLE=1' "$WORK/config/owner.conf.in"
+          grep -Fx 'Environment=MAIL_COMMERCIAL_DYNAMIC_POLICY=1' "$WORK/config/units/mail-commercial-pdf-provision@.service"
+          grep -Fx 'Environment=MAIL_COMMERCIAL_DRAFT_DYNAMIC=1' "$WORK/config/units/mail-commercial-pdf-draft.service"
+          ! grep -r 'MAIL_MANAGER_SEND_ENABLED=1' "$WORK/config"
+      - name: Owner-only approval and dispatch candidate syntax
+        run: |
+          bash -n ops/ovh-mail-owner-phase16-stage.sh
+          bash -n ops/ovh-mail-owner-phase16-activate.sh
+          bash -n ops/ovh-mail-owner-self-mailbox-pilot.sh
+          python3 -m py_compile ops/owner-attachment-approval-broker.py ops/owner-reviewed-dispatch-broker.py
+          node --check ops/publish-owner-attachment-approval.ts
+          node --check ops/owner-reviewed-dispatch-worker.ts
+          grep -Fx 'Environment=MAIL_OWNER_ATTACHMENT_BROKER_ENABLED=0' ops/mail-owner-attachment-approval@.service.example
+          grep -Fx 'Environment=MAIL_OWNER_DISPATCH_ENABLED=0' ops/mail-owner-dispatch@.service.example
+      - name: Permanent PDF provisioner syntax and private broker boundary
+        run: python3 -m py_compile ops/commercial-pdf-permanent-broker.py && python3 -m unittest discover -s ops -p 'test_commercial_pdf_permanent_broker.py' && node --check ops/commercial-pdf-permanent-provisioner.ts
+      - name: Commercial PDF private broker peer and receipt tests
+        run: python3 -m unittest discover -s ops -p 'test_commercial_pdf_storage_broker.py'
+      - name: Private separated PDF Unix channel
+        timeout-minutes: 2
+        run: bash ops/ci-pdf-separated-channel.sh
+      - name: Private PDF intake cross-UID peer boundary
+        timeout-minutes: 2
+        run: bash ops/ci-pdf-intake-peer.sh
+      - name: Persistent PDF receipt cross-UID read-only boundary
+        timeout-minutes: 2
+        run: bash ops/ci-pdf-receipts.sh
+      - name: Permanent PDF receipts installer syntax
+        run: bash -n ops/ovh-mail-pdf-receipts-install.sh
+      - name: OVH PDF read-only preflight syntax
+        run: bash -n ops/ovh-mail-pdf-channel-preflight.sh && bash -n ops/ovh-mail-pdf-channel-synthetic.sh && bash -n ops/ovh-mail-pdf-pilot.sh && python3 -m py_compile ops/pdf-separated-channel-ci.py ops/pdf-pilot-intake-peer.py ops/pdf-pilot-broker.py
       - name: CRM bridge offline unit tests
         run: python3 -m unittest discover -s bridge -p 'test_*.py'
       - name: Production dependency audit
         run: npm audit --omit=dev --audit-level=high
+
+  issuer-lab:
+    if: github.event_name == 'pull_request' && github.head_ref == 'upgrade/mcp-oauth-recovery' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Real isolated Keycloak issuer and MCP status integration
+        run: bash ops/mail-issuer-lab.sh
+
+  publish-v040:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish v0.4.0]')
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build and verify stable source package
+        run: |
+          set -Eeuo pipefail
+          python3 -c 'import json; p=json.load(open("package.json")); l=json.load(open("package-lock.json")); m=json.load(open("release/runtime-manifest.json")); assert p["version"]==l["version"]==l["packages"][""]["version"]==m["releaseVersion"]=="0.4.0"'
+          mkdir "$RUNNER_TEMP/mail-manager-release"
+          python3 release/build-runtime.py --root . --archive "$RUNNER_TEMP/mail-manager-release/mail-manager-0.4.0-runtime.tar"
+          python3 release/build-runtime.py --root . --archive "$RUNNER_TEMP/mail-manager-check.tar"
+          cmp "$RUNNER_TEMP/mail-manager-release/mail-manager-0.4.0-runtime.tar" "$RUNNER_TEMP/mail-manager-check.tar"
+          cp release/runtime-manifest.json "$RUNNER_TEMP/mail-manager-release/"
+          cd "$RUNNER_TEMP/mail-manager-release"
+          sha256sum mail-manager-0.4.0-runtime.tar runtime-manifest.json > SHA256SUMS
+      - name: Publish stable GitHub release only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -Eeuo pipefail
+          # Never move an existing tag or overwrite an existing release.
+          if gh release view v0.4.0 >/dev/null 2>&1; then
+            echo "Release already exists; reconcile instead of overwriting."
+            exit 1
+          fi
+          if git ls-remote --exit-code origin refs/tags/v0.4.0 >/dev/null; then
+            echo "Tag already exists; reconcile instead of overwriting."
+            exit 1
+          else
+            test "$?" = 2
+          fi
+          gh release create v0.4.0 \
+            --target "$GITHUB_SHA" --title "Mail Manager v0.4.0" \
+            --notes-file release/NOTES-v0.4.0.md --latest \
+            "$RUNNER_TEMP/mail-manager-release/mail-manager-0.4.0-runtime.tar" \
+            "$RUNNER_TEMP/mail-manager-release/runtime-manifest.json" \
+            "$RUNNER_TEMP/mail-manager-release/SHA256SUMS"

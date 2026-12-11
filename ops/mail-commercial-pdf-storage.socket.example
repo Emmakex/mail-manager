@@ -1,0 +1,9 @@
+# Disabled candidate: do not install/start until separately approved.
+[Socket]
+ListenStream=/run/mail-pdf-storage/worker.sock
+Accept=yes
+SocketUser=root
+SocketGroup=mail-manager-owner
+SocketMode=0660
+RemoveOnStop=yes
+MaxConnections=1

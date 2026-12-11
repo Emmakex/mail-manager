@@ -1,0 +1,12 @@
+# Candidate only; private owner socket, no public exposure.
+[Socket]
+ListenStream=/run/mail-owner-dispatch.sock
+SocketUser=root
+SocketGroup=mail-manager-owner
+SocketMode=0660
+Accept=yes
+MaxConnections=1
+Backlog=1
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

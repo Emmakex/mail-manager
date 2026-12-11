@@ -1,0 +1,22 @@
+# Replace @GATEWAY_UID@ with the exact existing unprivileged gateway UID.
+[Service]
+Type=exec
+User=mail-manager-owner
+Group=mail-manager-owner
+WorkingDirectory=/opt/mail-manager-pdf-pilot/current
+ExecStart=/usr/bin/python3 -I -B /opt/mail-manager-pdf-pilot/current/ops/pdf-pilot-intake-peer.py @GATEWAY_UID@
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+UMask=0077
+RuntimeMaxSec=12s
+InaccessiblePaths=/var/lib/mail-manager /var/lib/mail-manager-owner /etc/mail-manager /etc/mail-manager-oauth /etc/mail-manager-owner /etc/mail-crm

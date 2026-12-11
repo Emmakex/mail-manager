@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+[Unit]
+Description=Private Caddy to Mail Manager OAuth loopback bridge
+Requires=mail-manager-oauth-gateway.service
+After=mail-manager-oauth-gateway.service
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:18082
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost

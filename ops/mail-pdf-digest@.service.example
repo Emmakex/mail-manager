@@ -1,0 +1,34 @@
+# Candidate only; disabled and no IP egress by default.
+[Unit]
+Description=Isolated Mail Manager PDF digest %i
+[Service]
+Type=exec
+User=mail-pdf-digest
+Group=mail-pdf-digest
+WorkingDirectory=/opt/mail-pdf-digest/current
+Environment=MAIL_PDF_DIGEST_ENABLED=0
+LoadCredential=permit.json:/etc/mail-pdf-digest/permit.json
+ExecStart=/usr/bin/python3 -I -B /opt/mail-pdf-digest/current/ops/pdf-digest-broker.py
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+InaccessiblePaths=/etc/mail-manager /etc/mail-manager-oauth /etc/mail-manager-owner /etc/mail-crm /var/lib/mail-manager /var/lib/mail-manager-owner /opt/mail-manager-owner /opt/mail-manager-oauth /opt/mail-manager /opt/mail-crm
+UnsetEnvironment=NODE_OPTIONS NODE_EXTRA_CA_CERTS NODE_TLS_REJECT_UNAUTHORIZED HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+MemoryMax=128M
+TasksMax=16
+RuntimeMaxSec=20s
+TimeoutStopSec=3s

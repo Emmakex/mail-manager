@@ -1,0 +1,29 @@
+# Disabled candidate. Only the exact draft credential is readable by this service.
+[Unit]
+BindsTo=mail-manager-ledger-wal.service
+After=mail-manager-ledger-wal.service
+[Service]
+Type=simple
+User=mail-manager
+Group=mail-manager
+WorkingDirectory=/opt/mail-manager-pdf-storage/current
+ExecStart=/usr/bin/node /opt/mail-manager-pdf-storage/current/ops/commercial-pdf-draft-worker.ts
+Environment=MAIL_COMMERCIAL_DRAFT_READ_ENABLED=0
+LoadCredential=draft.json:/run/mail-pdf-storage/draft.json
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+ReadOnlyPaths=/var/lib/mail-manager
+InaccessiblePaths=/etc/mail-manager /etc/mail-manager-oauth /etc/mail-crm /var/lib/mail-manager-owner /var/lib/mail-manager-pdf-storage /var/lib/mail-manager-pdf-attachments
+UnsetEnvironment=MAIL_MANAGER_CONFIG MAIL_MANAGER_OUTBOX MAIL_MANAGER_SEND_ENABLED MAIL_MANAGER_REVIEWED_SEND_ENABLED NODE_OPTIONS HTTP_PROXY HTTPS_PROXY ALL_PROXY
+TasksMax=16
+MemoryMax=128M
+TimeoutStopSec=10s

@@ -1,0 +1,9 @@
+# Candidate: install only for one expressly authorized pilot.
+[Socket]
+ListenStream=/run/mail-pdf-pilot/gateway.sock
+Accept=yes
+SocketUser=root
+SocketGroup=mail-manager-oauth
+SocketMode=0660
+RemoveOnStop=yes
+MaxConnections=1

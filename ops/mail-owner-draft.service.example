@@ -1,0 +1,31 @@
+# Candidate: read-only ledger, no approval files, no mail credentials.
+[Unit]
+Description=Private owner-only read-only draft service
+BindsTo=mail-manager-ledger-wal.service
+After=mail-manager-ledger-wal.service
+[Service]
+Type=simple
+User=mail-manager
+Group=mail-manager
+WorkingDirectory=/opt/mail-manager-owner/current
+ExecStart=/usr/bin/node /opt/mail-manager-owner/current/src/owner-draft-worker.ts
+UnsetEnvironment=MAIL_MANAGER_CONFIG MAIL_MANAGER_OUTBOX MAIL_MANAGER_SEND_ENABLED MAIL_MANAGER_REVIEWED_SEND_ENABLED MAIL_MANAGER_STAGING_TOKEN MAIL_MANAGER_REMOTE_TOKEN NODE_OPTIONS HTTP_PROXY HTTPS_PROXY ALL_PROXY
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadOnlyPaths=/var/lib/mail-manager
+InaccessiblePaths=/etc/mail-manager /etc/mail-manager-oauth /etc/mail-crm /var/lib/mail-manager-owner
+TasksMax=16
+MemoryMax=128M
+TimeoutStopSec=10s

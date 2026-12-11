@@ -1,0 +1,4 @@
+# Candidate only; not installed. Existing mail:prepare must already be authorized.
+[Service]
+Environment=MAIL_OAUTH_COMMERCIAL_PDF=0
+InaccessiblePaths=/run/mail-pdf-storage/owner /var/lib/mail-manager-pdf-storage /var/lib/mail-manager-pdf-attachments
