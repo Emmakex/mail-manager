@@ -31,6 +31,8 @@ export interface OwnerDispatchTransport{
   assertSender(draft:Draft):void;
   readManifest(id:string):unknown;
   readPdf(id:string):Buffer;
+  // Optional durable commercial reservation after verification, before claim.
+  reserve?(draft:Draft,manifest:ReviewedApproval):void;
   send(draft:Draft,messageId:string,presentation:Presentation):Promise<boolean>;
 }
 export async function executeOwnerDispatch(box:Outbox,raw:unknown,key:Buffer,transport:OwnerDispatchTransport,enabled:boolean,clock=Date.now){
@@ -48,6 +50,7 @@ export async function executeOwnerDispatch(box:Outbox,raw:unknown,key:Buffer,tra
         const manifest=reviewedSchema.parse(transport.readManifest(m.id));
         if(dispatchCommitment(manifest)!==dispatchCommitment(m))throw deny();
         presentation=approvedPresentation(manifest,draft,()=>{bytes=transport.readPdf(m.id);return bytes;},clock());
+        transport.reserve?.(draft,manifest);
       },
       async send(d,messageId){
         // Claim is durable before transport. Any failure here remains

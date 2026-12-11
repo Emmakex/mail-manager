@@ -27,7 +27,8 @@ def main():
     def dispatch(data):
         env={k:v for k,v in os.environ.items() if k.startswith("MAIL_MANAGER_") and k.endswith("_PASSWORD")}
         env.update({"PATH":"/usr/bin:/bin","LANG":"C.UTF-8","MAIL_OWNER_DISPATCH_ENABLED":"1","MAIL_MANAGER_CONFIG":"/etc/mail-manager/mailboxes.json","MAIL_MANAGER_OUTBOX":"/var/lib/mail-manager/outbox.sqlite","CREDENTIALS_DIRECTORY":os.environ["CREDENTIALS_DIRECTORY"]})
-        for k in ("MAIL_OWNER_DISPATCH_PILOT_ID","MAIL_OWNER_DISPATCH_PILOT_DIGEST"):env[k]=os.environ[k]
+        for k in ("MAIL_OWNER_DISPATCH_PROFILE","MAIL_OWNER_DISPATCH_COMMERCIAL_BRANDS","MAIL_OWNER_DISPATCH_PILOT_ID","MAIL_OWNER_DISPATCH_PILOT_DIGEST"):
+            if k in os.environ:env[k]=os.environ[k]
         result=subprocess.run(["/usr/bin/node",str(ROOT/"ops/owner-reviewed-dispatch-worker.ts")],input=data,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
           cwd=ROOT,env=env,timeout=53,check=True)
         if not 0<len(result.stdout)<=4096:raise ValueError("receipt")

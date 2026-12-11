@@ -6,6 +6,7 @@ import {sha256,reviewedSchema} from '../src/reviewed-send.ts';
 import {executeOwnerDispatch,signOwnerDispatch,type OwnerDispatchTransport} from '../src/owner-reviewed-dispatch.ts';
 import {OwnerDispatchPlans} from '../src/owner-dispatch-plans.ts';
 import {OwnerSessions} from '../src/owner-review-session.ts';
+import {parseDispatchProfile,assertDispatchProfile,reserveCommercialDispatch} from '../src/owner-dispatch-profile.ts';
 const now=100000;
 function fixture(accepted=true){
   const box=new Outbox(':memory:'),key=Buffer.alloc(32,7),bytes=Buffer.from('%PDF-1.4\nfixture');
@@ -85,4 +86,52 @@ test('root-pinned recovery creates a fresh browser decision once, even across re
     const restarted=make();try{await assert.rejects(restarted.recover(f.draft.id,token));assert.equal(calls,1);}finally{restarted.close();}
     assert.throws(()=>new OwnerDispatchRecovery(db,{...permit,expiresAt:f.manifest.expiresAt+1},()=>now));
   }finally{plans.close();db.close();f.box.close();}
+});
+
+test('commercial profile requires explicit enable and exact dedicated brands, never mixed with pilot pins',()=>{
+  const f=fixture();
+  try{
+    const base={MAIL_OWNER_DISPATCH_ENABLED:'1',MAIL_OWNER_DISPATCH_PROFILE:'commercial-reviewed',MAIL_OWNER_DISPATCH_COMMERCIAL_BRANDS:'iaempleado'};
+    const profile=parseDispatchProfile(base);
+    const own=[f.draft.from,'other@example.invalid'];
+    assert.doesNotThrow(()=>assertDispatchProfile(profile,f.draft,f.manifest,f.draft.from,own));
+    for(const env of [{...base,MAIL_OWNER_DISPATCH_ENABLED:'0'},{...base,MAIL_OWNER_DISPATCH_COMMERCIAL_BRANDS:'emmake'},{...base,MAIL_OWNER_DISPATCH_COMMERCIAL_BRANDS:'iaempleado,iaempleado'},{...base,MAIL_OWNER_DISPATCH_PILOT_ID:f.draft.id},{...base,MAIL_OWNER_DISPATCH_PROFILE:'unknown'},{}])assert.throws(()=>parseDispatchProfile(env));
+    assert.throws(()=>assertDispatchProfile(parseDispatchProfile({...base,MAIL_OWNER_DISPATCH_COMMERCIAL_BRANDS:'fliparas'}),f.draft,f.manifest,f.draft.from,own));
+    assert.throws(()=>assertDispatchProfile(profile,f.draft,{...f.manifest,digest:'0'.repeat(64)},f.draft.from,own));
+    assert.throws(()=>assertDispatchProfile(profile,f.draft,f.manifest,'wrong@example.invalid',own));
+    assert.throws(()=>assertDispatchProfile(profile,{...f.draft,to:'OTHER@example.invalid'},f.manifest,f.draft.from,own));
+    const internal=parseDispatchProfile({MAIL_OWNER_DISPATCH_ENABLED:'1',MAIL_OWNER_DISPATCH_PILOT_ID:f.draft.id,MAIL_OWNER_DISPATCH_PILOT_DIGEST:f.draft.digest});
+    assert.throws(()=>assertDispatchProfile(internal,f.draft,f.manifest,f.draft.from,own));
+    assert.doesNotThrow(()=>assertDispatchProfile(internal,{...f.draft,to:f.draft.from},f.manifest,f.draft.from,own));
+    assert.equal(f.calls(),0);
+  }finally{f.box.close();}
+});
+test('commercial reservation consumes exact decision once before claim and never sends after a preclaim crash',async()=>{
+  const f=fixture();
+  try{
+    const grant=signOwnerDispatch(f.manifest,f.key,now);
+    const transport={...f.transport,reserve(d:typeof f.draft,m:typeof f.manifest){
+      reserveCommercialDispatch(f.box,d,m,now);
+      throw Error('synthetic interruption after durable reservation');
+    }};
+    await assert.rejects(executeOwnerDispatch(f.box,grant,f.key,transport,true,()=>now));
+    assert.equal(f.box.receipt(f.draft.id).status,'prepared');
+    assert.equal(f.calls(),0);
+    const fresh=signOwnerDispatch(f.manifest,f.key,now+1);
+    await assert.rejects(executeOwnerDispatch(f.box,fresh,f.key,{...f.transport,reserve(d,m){reserveCommercialDispatch(f.box,d,m,now+1);}},true,()=>now+1));
+    assert.equal(f.calls(),0);
+  }finally{f.box.close();}
+});
+test('commercial reservation is after PDF verification; valid reviewed send has one receipt',async()=>{
+  const f=fixture();
+  try{
+    const grant=signOwnerDispatch(f.manifest,f.key,now);
+    const transport={...f.transport,reserve(d:typeof f.draft,m:typeof f.manifest){reserveCommercialDispatch(f.box,d,m,now);}};
+    await assert.rejects(executeOwnerDispatch(f.box,grant,f.key,{...transport,readPdf(){return Buffer.from('corrupt');}},true,()=>now));
+    assert.equal(f.calls(),0);
+    const r=await executeOwnerDispatch(f.box,grant,f.key,transport,true,()=>now);
+    assert.equal(r.status,'accepted');
+    await assert.rejects(executeOwnerDispatch(f.box,grant,f.key,transport,true,()=>now));
+    assert.equal(f.calls(),1);
+  }finally{f.box.close();}
 });

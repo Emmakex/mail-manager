@@ -58,6 +58,8 @@ jobs:
           python3 -m py_compile ops/owner-approval-lab-guard.py
           git fetch --no-tags --depth=1 origin ae8a4baddf72a96559a9b4c6c9ddf124f5abc0e9
           bash ops/ovh-mail-owner-private-install.sh --check-only
+      - name: Commercial dispatch operator syntax
+        run: bash -n release/ovh-commercial-dispatch.sh
       - name: Verify pinned post-pilot runtime and reproducible archive
         run: |
           python3 release/build-runtime.py --root . --archive "$RUNNER_TEMP/mail-runtime-a.tar"
@@ -169,3 +171,49 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Real isolated Keycloak issuer and MCP status integration
         run: bash ops/mail-issuer-lab.sh
+
+  publish-v040:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish v0.4.0]')
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build and verify stable source package
+        run: |
+          set -Eeuo pipefail
+          python3 -c 'import json; p=json.load(open("package.json")); l=json.load(open("package-lock.json")); m=json.load(open("release/runtime-manifest.json")); assert p["version"]==l["version"]==l["packages"][""]["version"]==m["releaseVersion"]=="0.4.0"'
+          mkdir "$RUNNER_TEMP/mail-manager-release"
+          python3 release/build-runtime.py --root . --archive "$RUNNER_TEMP/mail-manager-release/mail-manager-0.4.0-runtime.tar"
+          python3 release/build-runtime.py --root . --archive "$RUNNER_TEMP/mail-manager-check.tar"
+          cmp "$RUNNER_TEMP/mail-manager-release/mail-manager-0.4.0-runtime.tar" "$RUNNER_TEMP/mail-manager-check.tar"
+          cp release/runtime-manifest.json "$RUNNER_TEMP/mail-manager-release/"
+          cd "$RUNNER_TEMP/mail-manager-release"
+          sha256sum mail-manager-0.4.0-runtime.tar runtime-manifest.json > SHA256SUMS
+      - name: Publish stable GitHub release only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -Eeuo pipefail
+          # Never move an existing tag or overwrite an existing release.
+          if gh release view v0.4.0 >/dev/null 2>&1; then
+            echo "Release already exists; reconcile instead of overwriting."
+            exit 1
+          fi
+          if git ls-remote --exit-code origin refs/tags/v0.4.0 >/dev/null; then
+            echo "Tag already exists; reconcile instead of overwriting."
+            exit 1
+          else
+            test "$?" = 2
+          fi
+          gh release create v0.4.0 \
+            --target "$GITHUB_SHA" --title "Mail Manager v0.4.0" \
+            --notes-file release/NOTES-v0.4.0.md --latest \
+            "$RUNNER_TEMP/mail-manager-release/mail-manager-0.4.0-runtime.tar" \
+            "$RUNNER_TEMP/mail-manager-release/runtime-manifest.json" \
+            "$RUNNER_TEMP/mail-manager-release/SHA256SUMS"
