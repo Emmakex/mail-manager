@@ -1,7 +1,8 @@
 # Phase 18 — roaming private owner access
 
-Status: candidate preflight only. No live WireGuard interface, key, firewall rule,
-DNS change, Caddy change, SMTP operation, or approval has been created.
+Status (2026-12-12): deployed on the reviewed OVH host, operator-confirmed browser access and second-network roaming. Controlled service stop/start verified. Full reboot, commercial-overlay disable, migration rollback and independent security assessment remain pending maintenance. No email was sent by migration operators.
+
+See [v0.5.0 release evidence](../release/NOTES-v0.5.0.md). The following design and historical gates record the staged deployment sequence, not a generic fresh-host runbook. Do not rerun historical pilot or activation commands against an active service.
 
 ## Architecture and invariants
 
