@@ -60,6 +60,9 @@ case "${1:-}" in
   for u in mail-owner-web.service mail-owner-draft.socket mail-owner-caddy-bridge.socket mail-owner-dispatch.socket mail-manager-oauth-gateway.service; do
     systemctl is-active --quiet "$u"
   done
+  if test -f "$P/closed"; then
+    rm -f "$P"/owns-{guard,link,site,forward,nat,udp} "$P/ready" "$P/network" "$P/closed"
+  fi
   test ! -e "$P/network"
   if ip link show "$IF" >/dev/null 2>&1; then exit 1; fi
   if nft list table inet "$T" >/dev/null 2>&1; then exit 1; fi
@@ -148,6 +151,7 @@ NFT
   iptables -w 5 -I INPUT 1 "${UDP[@]}"
   test "$(wg show "$IF" peers)" = "$(cat "$D/mac.pub")"
   test "$(wg show "$IF" listen-port)" = 51820
+  nft list table inet "$T" > "$P/guard.active"
   touch "$P/ready"
   systemd-notify --ready --status="Private owner ingress active"
   flock -u 9
@@ -159,7 +163,7 @@ NFT
     cmp -s "$PUBLIC" "$R/public.closed.caddy"
     test "$(docker inspect -f '{{(index .NetworkSettings.Networks "kairoseth-public-edge").IPAddress}}' "$EDGE")" = "$EDGEIP"
     test "$(wg show "$IF" peers)" = "$(cat "$D/mac.pub")"
-    nft list table inet "$T" >/dev/null
+    nft list table inet "$T" | cmp -s - "$P/guard.active"
     iptables -w 5 -C INPUT "${UDP[@]}"
     iptables -w 5 -t nat -C PREROUTING "${NAT[@]}"
     iptables -w 5 -C FORWARD "${FWD[@]}"
