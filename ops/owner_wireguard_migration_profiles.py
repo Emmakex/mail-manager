@@ -77,7 +77,7 @@ def build(dispatch,approval,operator,out):
         raise ValueError("CLOSED_PROFILE_MISMATCH")
     private_d=private.candidate(d)
     private_a=private.candidate(a)
-    if not re.search(r"\b/owner/dispatch-review\b",private_d) or not re.search(r"\b/owner/dispatch\b",private_d):
+    if not re.search(r"(?:^|\s)/owner/dispatch-review(?:\s|$)",private_d) or not re.search(r"(?:^|\s)/owner/dispatch(?:\s|$)",private_d):
         raise ValueError("DISPATCH_PROFILE_MISSING")
     if re.search(r"(?:^|\s)/owner/dispatch(?:-review)?(?:\s|$)",private_a):
         raise ValueError("APPROVAL_PROFILE_CONTAINS_DISPATCH")
