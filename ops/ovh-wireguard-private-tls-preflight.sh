@@ -94,6 +94,74 @@ assert not any("dial" in x and x["dial"]!="unix//etc/caddy/sites/.mail-owner-web
 # Compare all original configuration, with server names normalized only by
 # exact listen addresses and generated route groups renamed bijectively.
 del s[new[0]]
+# Caddy generates a dedicated access logger for each site log directive.
+# Permit exactly the new listener's discard logger and its corresponding
+# default exclusion. Compare everything else without masking logging.
+def strip_private_discard_logger(before,after,listener):
+    host="mail-mcp.kairoseth.com"
+    names=listener.get("logs",{}).get("logger_names",{})
+    assert set(names)=={host},"PRIVATE_LOG_HOST_MISMATCH"
+    name=names[host]
+    if isinstance(name,list):
+        assert len(name)==1,"PRIVATE_LOG_NAME_COUNT"
+        name=name[0]
+    assert isinstance(name,str) and re.fullmatch(r"log[0-9]+",name),"PRIVATE_LOG_NAME_INVALID"
+    namespace="http.log.access."+name
+    old=before["logging"]["logs"]
+    new=after["logging"]["logs"]
+    assert name not in old and set(new)==set(old)|{name},"PRIVATE_LOG_NOT_EXACT_ADDITION"
+    # Exact output, scope and no extra writers, encoders or filters.
+    assert new[name]=={"writer":{"output":"discard"},"include":[namespace]},"PRIVATE_LOG_NOT_EXACT_DISCARD"
+    # Never let a generated name capture an existing logger or reference.
+    def references(x):
+        if isinstance(x,str):return x in (name,namespace) or x.startswith(namespace+".")
+        if isinstance(x,dict):return any(references(k) or references(v) for k,v in x.items())
+        if isinstance(x,list):return any(references(v) for v in x)
+        return False
+    assert not references(before),"PRIVATE_LOG_NAME_ALREADY_REFERENCED"
+    # The private server has already been removed from after; no other
+    # HTTP server may reference this new logger.
+    assert not references(after["apps"]["http"]),"PRIVATE_LOG_REFERENCED_BY_OTHER_HTTP_SERVER"
+    old_ex=old["default"]["exclude"]
+    new_ex=new["default"]["exclude"]
+    assert isinstance(old_ex,list) and isinstance(new_ex,list)
+    assert namespace not in old_ex and new_ex.count(namespace)==1,"PRIVATE_LOG_EXCLUSION_MISMATCH"
+    assert [v for v in new_ex if v!=namespace]==old_ex,"EXISTING_LOG_EXCLUSIONS_CHANGED"
+    out=copy.deepcopy(after)
+    del out["logging"]["logs"][name]
+    out["logging"]["logs"]["default"]["exclude"]=copy.deepcopy(old_ex)
+    # Check every remaining logging field, not just logger names.
+    assert out["logging"]==before["logging"],"EXISTING_LOGGING_CHANGED"
+    return out
+
+# Synthetic positive and negative checks run before processing the real delta.
+def test_logger_guard():
+    base={"logging":{"logs":{"default":{"exclude":["http.log.access.log0"]},"log0":{"writer":{"output":"discard"},"include":["http.log.access.log0"]}}},"apps":{"http":{"servers":{}}}}
+    updated=copy.deepcopy(base)
+    updated["logging"]["logs"]["default"]["exclude"].append("http.log.access.log2")
+    updated["logging"]["logs"]["log2"]={"writer":{"output":"discard"},"include":["http.log.access.log2"]}
+    listener={"logs":{"logger_names":{"mail-mcp.kairoseth.com":["log2"]}}}
+    assert strip_private_discard_logger(base,updated,listener)==base
+    mutations=[
+        lambda x:x["logging"]["logs"]["log2"]["writer"].update(output="stdout"),
+        lambda x:x["logging"]["logs"]["log2"]["include"].append("http.log.access.log0"),
+        lambda x:x["logging"]["logs"]["default"]["exclude"].remove("http.log.access.log0"),
+        lambda x:x["logging"]["logs"]["log0"]["writer"].update(output="stdout"),
+        lambda x:x["logging"]["logs"].update(log3={"writer":{"output":"discard"}}),
+        lambda x:x["apps"]["http"]["servers"].update(other={"logs":{"logger_names":{"other.invalid":"log2"}}}),
+    ]
+    for mutate in mutations:
+        bad=copy.deepcopy(updated)
+        mutate(bad)
+        try:
+            strip_private_discard_logger(base,bad,listener)
+        except AssertionError:
+            continue
+        raise AssertionError("LOGGER_NEGATIVE_TEST_FAILED")
+test_logger_guard()
+print("PRIVATE_DISCARD_LOG_GUARD_SELF_TEST_OK")
+b=strip_private_discard_logger(a,b,private)
+print("EXACT_PRIVATE_DISCARD_LOG_DELTA_OK")
 def normalize(c):
     c=copy.deepcopy(c)
     srv=servers(c)
