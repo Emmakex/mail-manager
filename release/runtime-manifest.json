@@ -633,6 +633,51 @@
       "mode": "100644"
     },
     {
+      "path": "ops/ovh-wireguard-https-transport-pilot.sh",
+      "gitBlob": "efe55cb9bbe89cfa98bb5dd2a777ab2c1550aff3",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-wireguard-migration-stage.sh",
+      "gitBlob": "ca55d65524b687618d3b9db827621437a2c8d919",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-wireguard-owner-install-tools.sh",
+      "gitBlob": "3651de361b225094011187a6e72df0e9406c59ff",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-wireguard-owner-ping-pilot.sh",
+      "gitBlob": "fe76fd2b94b26cf0ea69efd2a4cc01a6327f7a9a",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-wireguard-owner-preflight.py",
+      "gitBlob": "a6889d1c9f1be53446095db1dc7dbcc3bed885f8",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-wireguard-owner-private-activate.sh",
+      "gitBlob": "bbaac3458b055dc6c15cc459f9c876a1d4e12577",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-wireguard-owner-private-service.sh",
+      "gitBlob": "45bc51fecc875b5c95fd95939b84c6fe9d5f4506",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-wireguard-owner-stage-peer.sh",
+      "gitBlob": "cfae742323435456a9dc4012bb9b27df70e8318b",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/ovh-wireguard-private-tls-preflight.sh",
+      "gitBlob": "87888b488e94bfb8f045fc1e127de67b5c4329b9",
+      "mode": "100644"
+    },
+    {
       "path": "ops/owner-approval-boundary-probe.py",
       "gitBlob": "a16221e24dbf74b9d0b63d4cbf376b6989481589",
       "mode": "100644"
@@ -710,6 +755,16 @@
     {
       "path": "ops/owner_edge_restricted.py",
       "gitBlob": "4234dfaa9aa3ebe54eebcbad5edce7a7a527ad94",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner_wireguard_migration_profiles.py",
+      "gitBlob": "3380b509bc1432b6db99abdec7223baa0832c216",
+      "mode": "100644"
+    },
+    {
+      "path": "ops/owner_wireguard_private_tls.py",
+      "gitBlob": "387912308896cc88308d9c1fcc590d2acc5f5bd8",
       "mode": "100644"
     },
     {
@@ -904,12 +959,12 @@
     },
     {
       "path": "package-lock.json",
-      "gitBlob": "db6eaa51c571e250484f4f636071f4c679485716",
+      "gitBlob": "fb6015f05184e717b90a48e9ef94aa59c951a7ef",
       "mode": "100644"
     },
     {
       "path": "package.json",
-      "gitBlob": "fbbb88a158fea69356f64b9d55331723ed33c4ec",
+      "gitBlob": "0bac3b5612b13e57358428b636d4b4e1df0b2154",
       "mode": "100644"
     },
     {
@@ -1448,12 +1503,14 @@
       "src/owner-reviewed-dispatch.ts"
     ]
   },
-  "releaseVersion": "0.4.0",
+  "releaseVersion": "0.5.0",
   "versionMetadata": {
-    "previous": "0.3.2",
+    "previous": "0.4.0",
     "files": [
       "package.json",
       "package-lock.json"
     ]
-  }
+  },
+  "wireguardSourceCommit": "f48a0731fd7c7c5b9dafb840e54d12fcd64007ad",
+  "wireguardScope": "Phase 18 source operators; not a fresh-host or complete live-server inventory"
 }

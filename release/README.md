@@ -1,4 +1,8 @@
-# Mail Manager 0.4.0 — stable source release
+# Mail Manager — stable source releases
+
+**0.5.0:** [Private roaming owner access release notes](NOTES-v0.5.0.md). The archive includes the v0.4.0 pinned runtime closure, updated version metadata and the Phase 18 operators (297 files). The `post-pilot-approval-only` manifest profile remains the historical runtime baseline, not a byte-for-byte inventory of the deployed commercial and WireGuard services. The v0.5.0 release uses its own explicit publication marker on main, after CI, with no deployment step.
+
+## Historical 0.4.0 release
 
 This version consolidates the approval-only runtime and the individually owner-enabled commercial first-contact overlay. It is a source release, not a fresh installation or authorization to contact any recipient.
 
