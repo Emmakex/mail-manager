@@ -7,6 +7,10 @@ export LC_ALL=C
 test "$(id -u)" = 0
 test "$(hostname -s)" = kairoseth-devops-01
 ROOT="$(cd "$(dirname "$0")" && pwd)"
+MODE="${1:---owner}"
+case "$MODE" in --owner|--transport-only) ;; *) exit 2;; esac
+export MODE
+STAGE=/run/mail-wireguard-https-pilot
 P=/run/mail-wireguard-owner-pilot
 SITE=/srv/kairoseth/edge/sites/mail-mcp.kairoseth.com.caddy
 C=/opt/mail-manager-owner-dispatch-candidate/config
@@ -26,6 +30,24 @@ for u in mail-owner-web.service mail-owner-draft.socket mail-owner-caddy-bridge.
 done
 cp "$SITE" "$W/live"
 python3 -I -B "$ROOT/owner_wireguard_private_tls.py" "$W/live" "$W/private"
+if [[ "$MODE" = --transport-only ]]; then
+  cat > "$W/private" <<'CADDY'
+https://mail-mcp.kairoseth.com:18443 {
+    log {
+        output discard
+    }
+    @probe {
+        remote_ip 10.77.18.2/32
+        method GET
+        path /__mail_wireguard_probe
+    }
+    route {
+        respond @probe "MAIL_WG_TLS_PEER_OK" 200
+        respond 404
+    }
+}
+CADDY
+fi
 timeout 20 docker exec "$EDGE" caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile > "$W/disk.json" 2> "$W/adapt.err"
 timeout 10 docker exec "$EDGE" wget -qO- http://127.0.0.1:2019/config/ > "$W/live.json"
 timeout 15 docker inspect "$EDGE" > "$W/edge.json"
@@ -86,11 +108,22 @@ def walk(v):
         for x in v: yield from walk(x)
 nodes=list(walk(route))
 up=[x for x in nodes if x.get("handler")=="reverse_proxy"]
-assert len(up)==2
-assert all(x.get("upstreams")==[{"dial":"unix//etc/caddy/sites/.mail-owner-web.sock"}] for x in up),"PRIVATE_UPSTREAM_MISMATCH"
 remote=[x["remote_ip"] for x in nodes if "remote_ip" in x]
-assert remote==[{"ranges":["10.77.18.2/32"]}]*2,"PRIVATE_PEER_MISMATCH"
-assert not any("dial" in x and x["dial"]!="unix//etc/caddy/sites/.mail-owner-web.sock" for x in nodes)
+import os
+if os.environ["MODE"]=="--transport-only":
+    assert not up and not any("dial" in x for x in nodes),"CANARY_MUST_NOT_HAVE_UPSTREAM"
+    assert remote==[{"ranges":["10.77.18.2/32"]}],"CANARY_PEER_MISMATCH"
+    probes=[x for x in nodes if x.get("match")==[{"method":["GET"],"path":["/__mail_wireguard_probe"],"remote_ip":{"ranges":["10.77.18.2/32"]}}]]
+    assert len(probes)==1,"CANARY_MATCH_MISMATCH"
+    assert probes[0].get("handle")==[{"handler":"static_response","body":"MAIL_WG_TLS_PEER_OK","status_code":200}] or probes[0].get("handle")==[{"handler":"static_response","body":"MAIL_WG_TLS_PEER_OK","status_code":"200"}],"CANARY_RESPONSE_MISMATCH"
+    responses=[x for x in nodes if x.get("handler")=="static_response"]
+    assert len(responses)==2 and any(str(x.get("status_code"))=="404" and "body" not in x for x in responses),"CANARY_DEFAULT_DENY_MISMATCH"
+    assert all(x.get("handler") in ("subroute","static_response") for x in nodes if "handler" in x),"CANARY_HANDLER_MISMATCH"
+else:
+    assert len(up)==2
+    assert all(x.get("upstreams")==[{"dial":"unix//etc/caddy/sites/.mail-owner-web.sock"}] for x in up),"PRIVATE_UPSTREAM_MISMATCH"
+    assert remote==[{"ranges":["10.77.18.2/32"]}]*2,"PRIVATE_PEER_MISMATCH"
+    assert not any("dial" in x and x["dial"]!="unix//etc/caddy/sites/.mail-owner-web.sock" for x in nodes)
 # Compare all original configuration, with server names normalized only by
 # exact listen addresses and generated route groups renamed bijectively.
 del s[new[0]]
@@ -221,10 +254,18 @@ if left!=right:
     print("NO_EMAIL_SENT")
     raise SystemExit("UNRELATED_CADDY_CHANGE_DENIED")
 print("EXACT_PRIVATE_TLS_LISTENER_ADAPTS")
-print("PRIVATE_OWNER_PEER_AND_UPSTREAM_OK")
+print("PRIVATE_TRANSPORT_CANARY_NO_UPSTREAM_OK" if os.environ["MODE"]=="--transport-only" else "PRIVATE_OWNER_PEER_AND_UPSTREAM_OK")
 print("EXISTING_CADDY_CONFIG_PRESERVED")
 PY
 cmp -s "$SITE" "$W/live"
+if [[ "$MODE" = --transport-only ]]; then
+  test "$(stat -c '%U:%G:%a' "$STAGE")" = root:root:700
+  test ! -e "$STAGE/candidate" && test ! -L "$STAGE/candidate"
+  install -m 0600 "$W/private" "$STAGE/candidate"
+  install -m 0600 "$W/disk.json" "$STAGE/baseline.json"
+  sha256sum "$SITE" > "$STAGE/site.sha"
+  echo TRANSPORT_CANARY_STAGED
+fi
 echo PRIVATE_TLS_OFFLINE_PREFLIGHT_COMPLETE
 echo NO_CADDY_RELOAD
 echo NO_FIREWALL_CHANGE
