@@ -111,7 +111,47 @@ def normalize(c):
             for i,v in enumerate(x):rec(v,path+(i,))
     rec(c)
     return c
-assert normalize(a)==normalize(b),"UNRELATED_CADDY_CHANGE_DENIED"
+# Report structure only: never print live JSON, addresses, hostnames,
+# certificate paths, headers or configuration values. The equality gate
+# remains mandatory. Unknown keys are represented by their sorted position.
+left,right=normalize(a),normalize(b)
+if left!=right:
+    safe_keys=set("apps http servers tls automation policies subjects issuer issuers module logging logs default logger_names skip_hosts skip_log_names hostnames include exclude writer output level encoder routes handle handler match host listen group automatic_https disable_redirects disable certificates load_files load_folders tls_connection_policies sni connection_policies protocols trusted_proxies strict_sni_host metrics admin config storage dynamic upstreams dial headers request response set delete transport protocol terminal errors logs logger_names default_logger_name".split())
+    changes=[]
+    def label(k,idx):
+        if k in safe_keys: return k
+        if re.fullmatch(r"(srv|log|group)[0-9]+",k): return k
+        if k in ("(':443',)", "(':80',)", "(':18443',)"): return k
+        if k=="mail-mcp.kairoseth.com": return "mail-owner-host"
+        return "<key#"+str(idx)+">"
+    def diff(x,y,path="$"):
+        if type(x)!=type(y):
+            changes.append((path,"TYPE_CHANGED"));return
+        if isinstance(x,dict):
+            keys=sorted(set(x)|set(y))
+            for idx,k in enumerate(keys):
+                p=path+"/"+label(k,idx)
+                if k not in x: changes.append((p,"ADDED_"+type(y[k]).__name__))
+                elif k not in y: changes.append((p,"REMOVED_"+type(x[k]).__name__))
+                else: diff(x[k],y[k],p)
+        elif isinstance(x,list):
+            if len(x)!=len(y): changes.append((path,"LIST_LENGTH_"+str(len(x))+"_TO_"+str(len(y))))
+            for i,(u,v) in enumerate(zip(x,y)):diff(u,v,path+"/"+str(i))
+        elif x!=y:
+            kind="VALUE_CHANGED_"+type(x).__name__
+            if isinstance(x,str) and re.fullmatch(r"(srv|log|group)[0-9]+",x) and re.fullmatch(r"(srv|log|group)[0-9]+",y):
+                kind="GENERATED_IDENTIFIER_CHANGED"
+            changes.append((path,kind))
+    diff(left,right)
+    print("PRIVATE_LISTENER_ROUTE_CHECKS_OK")
+    print("UNRELATED_DELTA_COUNT="+str(len(changes)))
+    for path,kind in changes[:80]:
+        print("DELTA",path,kind)
+    if len(changes)>80: print("DELTA_OUTPUT_TRUNCATED")
+    print("NO_CADDY_RELOAD")
+    print("NO_FIREWALL_CHANGE")
+    print("NO_EMAIL_SENT")
+    raise SystemExit("UNRELATED_CADDY_CHANGE_DENIED")
 print("EXACT_PRIVATE_TLS_LISTENER_ADAPTS")
 print("PRIVATE_OWNER_PEER_AND_UPSTREAM_OK")
 print("EXISTING_CADDY_CONFIG_PRESERVED")
