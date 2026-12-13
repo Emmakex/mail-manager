@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Exact route and form policy for the status-only gateway.
 import {checkAuthorizationEntry} from './oauth-authorization-entry.ts';
-import {supportedMailScopes} from './oauth-scopes.ts';
+import {mailScopes,supportedMailScopes} from './oauth-scopes.ts';
 const realm='/realms/mail-manager';
 const oidc=realm+'/protocol/openid-connect/';
 export const paths={mcp:'/mcp/mail-manager',metadata:'/.well-known/oauth-protected-resource/mcp/mail-manager',
@@ -56,7 +56,7 @@ export function validGatewayForm(kind:'token'|'revoke',body:string,authorization
   if(p.has('client_id')&&p.get('client_id')!==c.clientId)return false;
   if(kind==='revoke')return !!p.get('token')&&(!p.has('token_type_hint')||['access_token','refresh_token'].includes(p.get('token_type_hint')!));
   if(grant==='authorization_code')return p.get('resource')===c.resource&&!!p.get('code')&&p.get('redirect_uri')===c.callback&&/^[A-Za-z0-9._~-]{43,128}$/.test(p.get('code_verifier')??'');
-  return !!p.get('refresh_token')&&(!p.has('resource')||p.get('resource')===c.resource)&&(!p.has('scope')||p.get('scope')==='mail:read');
+  return !!p.get('refresh_token')&&(!p.has('resource')||p.get('resource')===c.resource)&&(!p.has('scope')||mailScopes(p.get('scope'),c.allowPrepare===true)!==null);
 }
 export function allowedIssuerRedirect(value:string,c:GatewayConfig){
   try{const u=new URL(value,c.origin),cb=new URL(c.callback);return u.protocol==='https:'&&!u.username&&!u.password&&!u.hash&&
