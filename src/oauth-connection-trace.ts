@@ -17,7 +17,8 @@ function scopeShape(p:URLSearchParams){
     scope==='mail:read mail:prepare'||scope==='mail:prepare mail:read'?'read-prepare':'other',
     offlineRequested:values.some(v=>v.split(' ').includes('offline_access'))};
 }
-export function classifyBody(route:string,data:Buffer,c:GatewayConfig){
+type AuditDetail=Partial<{rpc:string;grant:string;resource:string;callback:string;verifier:string;extraFields:boolean;duplicateFields:boolean;scope:string;offlineRequested:boolean}>;
+export function classifyBody(route:string,data:Buffer,c:GatewayConfig):AuditDetail{
   if(route==='mcp'){
     try{const msg=JSON.parse(data.toString('utf8'));const name=msg?.method;return {rpc:typeof name==='string'&&rpcNames.has(name)?name:'other'};}catch{return {rpc:'invalid-json'};}
   }
