@@ -234,7 +234,7 @@
     },
     {
       "path": "ops/mail-issuer-lab.py",
-      "gitBlob": "40c21e53dbd9ce87192253af59e38d3e21b5f612",
+      "gitBlob": "d3bf7cdfec5f3351075ac4059d07818d7d7a2569",
       "mode": "100644"
     },
     {
@@ -249,7 +249,7 @@
     },
     {
       "path": "ops/mail-issuer-prepare-check.ts",
-      "gitBlob": "f7f20f2668801184e64bb5a4bd62a6d621d72b67",
+      "gitBlob": "241f43e0507421aded0e7c5876f6c9daa94eecf5",
       "mode": "100644"
     },
     {
@@ -1209,7 +1209,7 @@
     },
     {
       "path": "src/oauth-gateway-routing.ts",
-      "gitBlob": "5de3438a668d018e55c676cd9c7df9d4f40688d8",
+      "gitBlob": "48e42e285c7029268f8161c86d5f808d90bd2d53",
       "mode": "100644"
     },
     {
@@ -1512,5 +1512,15 @@
     ]
   },
   "wireguardSourceCommit": "f48a0731fd7c7c5b9dafb840e54d12fcd64007ad",
-  "wireguardScope": "Phase 18 source operators; not a fresh-host or complete live-server inventory"
+  "wireguardScope": "Phase 18 source operators; not a fresh-host or complete live-server inventory",
+  "candidatePatch": {
+    "baseRelease": "v0.5.0",
+    "baseCommit": "4498800a92f845d2dc6b44e51958761df6b56cb7",
+    "purpose": "OAuth refresh compatibility candidate; not an installation or published release",
+    "files": [
+      "ops/mail-issuer-lab.py",
+      "ops/mail-issuer-prepare-check.ts",
+      "src/oauth-gateway-routing.ts"
+    ]
+  }
 }
