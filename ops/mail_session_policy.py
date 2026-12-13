@@ -85,7 +85,9 @@ def rollback_reviewed(admin,callback,identity,reviewed):
         require(attrs==reviewed["beforeClient"],"unexpected client override under original ceiling")
     if attrs==reviewed["afterClient"]:
         payload=deepcopy(client)
-        for k in KEYS: del payload["attributes"][k]
+        # Keycloak 26.8.2 updates attributes by key, not by replacing the map.
+        # An explicit empty string deletes a stored attribute in ClientAdapter.
+        for k in KEYS: payload["attributes"][k]=""
         require(admin("PUT",REALM+"/clients/"+client["id"],payload)[0]==204,"client rollback unconfirmed")
     realm,client=read_policy(admin,callback,identity)
     require(client["id"]==reviewed["clientId"] and all(k not in client["attributes"] for k in KEYS),"client rollback mismatch")
