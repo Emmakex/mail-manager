@@ -53,15 +53,15 @@ def apply_reviewed(admin,callback,identity,reviewed):
     # supported admin transport. No retries on uncertain write results.
     require(plan(admin,callback,identity)==reviewed,"policy changed since review")
     path=REALM+"/clients/"+reviewed["clientId"]
-    _,client=read_policy(admin,callback,identity)
+    # Keycloak validates client overrides against the parent SSO ceiling.
+    # Set the ceiling AND original default client caps in one realm update.
+    require(admin("PUT",REALM,reviewed["afterRealm"])[0]==204,"realm update unconfirmed; reconcile")
+    realm,client=read_policy(admin,callback,identity)
+    require(all(realm.get(k)==v for k,v in reviewed["afterRealm"].items()),"realm update mismatch")
+    require(client["id"]==reviewed["clientId"] and all(k not in client["attributes"] for k in KEYS),"client changed during migration")
     payload=deepcopy(client)
     payload["attributes"].update(reviewed["afterClient"])
-    # Set target override first: original parent cap still protects it.
     require(admin("PUT",path,payload)[0]==204,"client update unconfirmed; reconcile")
-    realm,actual=read_policy(admin,callback,identity)
-    require(all(actual["attributes"].get(k)==v for k,v in reviewed["afterClient"].items()),"client update mismatch")
-    require(all(realm.get(k,0)==v for k,v in reviewed["beforeRealm"].items()),"realm changed during migration")
-    require(admin("PUT",REALM,reviewed["afterRealm"])[0]==204,"realm update unconfirmed; reconcile")
     realm,actual=read_policy(admin,callback,identity)
     require(all(realm.get(k)==v for k,v in reviewed["afterRealm"].items()),"realm update mismatch")
     require(all(actual["attributes"].get(k)==v for k,v in reviewed["afterClient"].items()),"client update mismatch")
@@ -69,7 +69,7 @@ def apply_reviewed(admin,callback,identity,reviewed):
 
 def rollback_reviewed(admin,callback,identity,reviewed):
     # Recover only exact known states, never overwrite unrelated policy drift.
-    # Revert parent ceiling before removing target client override.
+    # Remove target override before reducing the parent ceiling.
     require(reviewed.get("afterRealm")==dict(zip(FIELDS,(86400,604800,1800,36000))) and
             reviewed.get("afterClient")==dict(zip(KEYS,("86400","604800"))) and
             reviewed.get("beforeClient")==dict.fromkeys(KEYS),"invalid reviewed rollback policy")
@@ -81,15 +81,16 @@ def rollback_reviewed(admin,callback,identity,reviewed):
     current={k:realm.get(k) for k in FIELDS}
     attrs={k:client["attributes"].get(k) for k in KEYS}
     require(current in (before,reviewed["afterRealm"]) and attrs in (reviewed["beforeClient"],reviewed["afterClient"]),"unknown policy state; reconcile manually")
-    if current==reviewed["afterRealm"]:
-        require(attrs==reviewed["afterClient"],"unexpected partial state")
-        require(admin("PUT",REALM,before)[0]==204,"realm rollback unconfirmed")
-    realm,client=read_policy(admin,callback,identity)
-    require(all(realm.get(k)==v for k,v in before.items()),"realm rollback mismatch")
+    if current==before:
+        require(attrs==reviewed["beforeClient"],"unexpected client override under original ceiling")
     if attrs==reviewed["afterClient"]:
-        require(all(client["attributes"].get(k)==v for k,v in attrs.items()),"client changed during rollback")
         payload=deepcopy(client)
         for k in KEYS: del payload["attributes"][k]
         require(admin("PUT",REALM+"/clients/"+client["id"],payload)[0]==204,"client rollback unconfirmed")
+    realm,client=read_policy(admin,callback,identity)
+    require(client["id"]==reviewed["clientId"] and all(k not in client["attributes"] for k in KEYS),"client rollback mismatch")
+    require(all(realm.get(k)==v for k,v in current.items()),"realm changed during rollback")
+    if current==reviewed["afterRealm"]:
+        require(admin("PUT",REALM,before)[0]==204,"realm rollback unconfirmed")
     require(plan(admin,callback,identity)==reviewed,"rollback verification mismatch")
     return True
