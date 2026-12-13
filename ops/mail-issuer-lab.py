@@ -96,7 +96,7 @@ def add_prepare_scope_in_lab():
     apply_prepare_scope(admin,CALLBACK,policy,ident)
     print("PASS: optional prepare scope added to existing disposable realm",flush=True)
 
-def configure_session_policy_lab(long_client):
+def session_lab_admin():
     """Scaled session lifetime experiment. Disposable CI realm only."""
     context=ssl.create_default_context(cafile=str(ROOT/"tls.crt"))
     op=urllib.request.build_opener(urllib.request.ProxyHandler({}),LocalTLS(context=context),NoRedirect())
@@ -117,6 +117,11 @@ def configure_session_policy_lab(long_client):
             body=result.read(1048577)
             assert len(body)<=1048576,"session lab admin response limit"
             return result.status,json.loads(body) if body else None
+    return admin
+
+def configure_session_policy_lab(long_client):
+    admin=session_lab_admin()
+    prefix="/admin/realms/mail-manager"
     status,settings=admin("GET",prefix)
     assert status==200 and settings["realm"]=="mail-manager"
     # Accelerated equivalents of the proposed SSO ceiling, old default client
@@ -153,6 +158,22 @@ def configure_session_policy_lab(long_client):
     status,scopes=admin("GET",path+"/optional-client-scopes")
     assert status==200 and {s["name"] for s in scopes}=={"mail:read","mail:prepare"},"session policy changed scopes"
     print("PASS: disposable realm session settings and exact optional scopes verified",flush=True)
+
+def verify_session_policy_operator():
+    from mail_session_policy import plan,apply_reviewed,rollback_reviewed
+    admin=session_lab_admin()
+    policy=json.loads((FIXTURE/"resource-policy.json").read_text())
+    reviewed=plan(admin,CALLBACK,policy)
+    try:
+        assert apply_reviewed(admin,CALLBACK,policy,reviewed),"policy apply failed"
+        print("PASS: reviewed session policy applied by actual Admin API",flush=True)
+        verify()
+    finally:
+        assert rollback_reviewed(admin,CALLBACK,policy,reviewed),"policy rollback failed"
+    assert plan(admin,CALLBACK,policy)==reviewed,"original policy not restored"
+    print("PASS: exact ordinary session policy rollback by actual Admin API",flush=True)
+    verify()
+    verify(existing=True)
 
 def verify(gateway=False, existing=False, edge=False, migration=False, session_policy=None):
     fixture=ROOT/"existing" if existing else FIXTURE
@@ -423,6 +444,8 @@ if __name__=="__main__":
             realm.CLIENT="existing-fixture-chatgpt"
             realm.SCOPE="existing:read"
             realm.write_private_package(ROOT/"existing","https://existing.example.invalid","https://chatgpt.com/connector/oauth/existing-ci-fixture")
+        elif sys.argv[1]=="verify-session-operator":
+            verify_session_policy_operator()
         elif sys.argv[1] in ("verify-session-short","verify-session-long"):
             verify(session_policy=sys.argv[1].removeprefix("verify-session-"))
         elif sys.argv[1]=="verify-prepare-migration":
