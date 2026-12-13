@@ -234,12 +234,12 @@
     },
     {
       "path": "ops/mail-issuer-lab.py",
-      "gitBlob": "57b2609cb620564b03264cb4fba11d8f138ef641",
+      "gitBlob": "92abe2d1dbb12490c79fd5b1bd523ac924730cfa",
       "mode": "100644"
     },
     {
       "path": "ops/mail-issuer-lab.sh",
-      "gitBlob": "ca04eb419c50d54e25d9b9c577cb7b5fcc67e900",
+      "gitBlob": "e2244d17fcb9a8b5bc3e705902e2d2a4e475686f",
       "mode": "100644"
     },
     {
