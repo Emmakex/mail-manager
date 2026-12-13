@@ -21,9 +21,16 @@ class SessionPolicyTest(unittest.TestCase):
             self.realm.update(data)
         else:
             for attr,field in zip(KEYS,FIELDS[:2]):
-                if int(data["attributes"].get(attr,0))>self.realm[field]:
+                if int(data["attributes"].get(attr) or 0)>self.realm[field]:
                     return 400,None
+            # Match Keycloak 26.8.2: absent keys stay unchanged, empty/null
+            # values explicitly remove attributes.
+            attrs=deepcopy(self.client["attributes"])
+            for key,value in data["attributes"].items():
+                if value is None or value.strip()=="":attrs.pop(key,None)
+                else:attrs[key]=value
             self.client=deepcopy(data)
+            self.client["attributes"]=attrs
         return 204,None
     def test_exact_plan_and_order(self):
         with patch("mail_session_policy.read_policy",side_effect=self.read):
@@ -65,3 +72,14 @@ class SessionPolicyTest(unittest.TestCase):
             self.realm[FIELDS[0]]=9999
             with self.assertRaises(ValueError):rollback_reviewed(self.admin,"",{},p)
             self.assertEqual(self.writes,[])
+
+    def test_omitting_attribute_does_not_remove_it(self):
+        with patch("mail_session_policy.read_policy",side_effect=self.read):
+            p=plan(self.admin,"",{})
+            apply_reviewed(self.admin,"",{},p)
+            payload=deepcopy(self.client)
+            for k in KEYS:del payload["attributes"][k]
+            self.admin("PUT",REALM+"/clients/fixture",payload)
+            self.assertEqual({k:self.client["attributes"][k] for k in KEYS},p["afterClient"])
+            self.assertTrue(rollback_reviewed(self.admin,"",{},p))
+            self.assertEqual(plan(self.admin,"",{}),p)
