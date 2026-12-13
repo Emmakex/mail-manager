@@ -11,6 +11,7 @@ import owner_edge_restricted as restricted
 import owner_edge_commercial_storage as storage
 import owner_wireguard_private_tls as private
 import owner_wireguard_migration_profiles as migration
+import owner_private_hostname as hostname
 
 OPS=pathlib.Path(__file__).resolve().parent
 
@@ -49,6 +50,24 @@ class WireGuardProfiles(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 private.candidate(bad)
+    def test_hostname_only_migration(self):
+        for profile in (self.approval,self.dispatch):
+            installed=private.candidate(profile)
+            result=hostname.migrate(profile,installed)
+            self.assertTrue(result.startswith("https://mail-private.kairoseth.com:18443 {"))
+            self.assertEqual(result.count("header_up Host mail-private.kairoseth.com"),2)
+            self.assertEqual(result.replace(hostname.NEW,hostname.OLD),installed)
+            self.assertNotIn(".mail-manager-gateway.sock",result)
+            self.assertEqual(result.count("remote_ip 10.77.18.2/32"),2)
+        self.assertNotIn("reverse_proxy",hostname.public_deny())
+        self.assertEqual(hostname.public_deny().count("respond 404"),1)
+    def test_hostname_migration_rejects_drift(self):
+        installed=private.candidate(self.dispatch)
+        for bad in (installed.replace("10.77.18.2/32","0.0.0.0/0"),
+                    installed.replace("respond 404","respond 200"),
+                    installed.replace("header_up Host "+hostname.OLD,"header_up Host evil.invalid",1),
+                    installed+"\n"):
+            with self.assertRaises(ValueError):hostname.migrate(self.dispatch,bad)
     def test_exact_disable_hook(self):
         patched=migration.patched_operator(self.original)
         subprocess.run(["bash","-n"],input=patched,text=True,check=True)

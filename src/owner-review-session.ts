@@ -147,7 +147,14 @@ export class OwnerSessions{
 
 // Browser adapter must validate these exact values, reject duplicate headers,
 // and never trust X-Forwarded-Host/Origin. No bearer-based alternative.
-export const OWNER_ORIGIN='https://mail-mcp.kairoseth.com';
+// A deployment selects exactly one origin. Keep the legacy default for
+// historical installations and fail closed on unreviewed host values.
+export function configuredOwnerOrigin(value:unknown):string{
+  if(value===undefined||value==='https://mail-mcp.kairoseth.com')return 'https://mail-mcp.kairoseth.com';
+  if(value==='https://mail-private.kairoseth.com')return value;
+  throw Error('Unsupported owner origin');
+}
+export const OWNER_ORIGIN=configuredOwnerOrigin(process.env.MAIL_OWNER_ORIGIN);
 export function ownerPostAllowed(origin:unknown,contentType:unknown):boolean{
   return origin===OWNER_ORIGIN&&contentType==='application/x-www-form-urlencoded';
 }
