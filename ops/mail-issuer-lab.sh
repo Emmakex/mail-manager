@@ -173,3 +173,10 @@ echo 'PASS: actual Caddy TLS, restricted Unix socket bridge and authenticated MC
 # Additive scope migration on existing disposable realm, after normal read-only edge tests.
 NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-prepare-migration
 NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-existing
+
+# Session boundary experiment only in its dedicated CI branch, after other checks.
+if [ "${MAIL_LAB_SESSION_BOUNDARIES:-0}" = 1 ]; then
+  NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-session-short
+  NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-session-long
+  NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-existing
+fi
