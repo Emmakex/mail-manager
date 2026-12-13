@@ -24,7 +24,12 @@ test('draft permission is opt-in and exact; no send permission or refresh escala
   assert.equal(selectGatewayRoute('GET',paths.auth+'?'+p,c)?.kind,'auth');
   assert.equal(selectGatewayRoute('GET',paths.auth+'?'+p,gatewayConfig(c.origin,c.callback)),null);
   const basic='Basic '+Buffer.from(c.clientId+':fixture').toString('base64');
-  assert.equal(validGatewayForm('token','grant_type=refresh_token&refresh_token=fixture&scope=mail%3Aread+mail%3Aprepare',basic,c),false);
+  const combined='grant_type=refresh_token&refresh_token=fixture&scope=mail%3Aread+mail%3Aprepare';
+  // This is a form allowlist, not a grant. The issuer enforces the original refresh grant.
+  assert.equal(validGatewayForm('token',combined,basic,c),true);
+  assert.equal(validGatewayForm('token',combined,basic,gatewayConfig(c.origin,c.callback)),false);
+  assert.equal(validGatewayForm('token',combined+'+mail%3Asend',basic,c),false);
+  assert.equal(validGatewayForm('token',combined+'&scope=mail%3Aread',basic,c),false);
 });
 test('authenticated separate MCP dispatch: read cannot reserve, write accepts only CRM reference, no send',async()=>{
   const policy=createResourcePolicy(cfg,async token=>({...claims,active:token==='read'||token==='prepare',scope:token==='prepare'?'mail:read mail:prepare':'mail:read'}),Date.now,true);

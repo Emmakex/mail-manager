@@ -35,3 +35,17 @@ test('token and revocation forms require exact client and bounded grant',()=>{
   assert.equal(allowedIssuerRedirect(c.callback+'?code=fixture&state=fixture',c),true);
   assert.equal(allowedIssuerRedirect('https://evil.invalid/',c),false);
 });
+
+test('refresh scope respects configured mode and issuer-enforced original grant',()=>{
+  const prepare=gatewayConfig(c.origin,c.callback,true);
+  const form=(scope?:string)=>new URLSearchParams({grant_type:'refresh_token',refresh_token:'fixture',resource:c.resource,...(scope===undefined?{}:{scope})}).toString();
+  for(const config of [c,prepare]){
+    for(const scope of [undefined,'mail:read'])assert.equal(validGatewayForm('token',form(scope),basic,config),true);
+    for(const scope of ['','mail:prepare','mail:send','offline_access','mail:read offline_access','mail:read mail:read','mail:read mail:prepare mail:send'])assert.equal(validGatewayForm('token',form(scope),basic,config),false);
+    assert.equal(validGatewayForm('token',form('mail:read')+'&scope=mail%3Aread',basic,config),false);
+  }
+  for(const scope of ['mail:read mail:prepare','mail:prepare mail:read']){
+    assert.equal(validGatewayForm('token',form(scope),basic,c),false);
+    assert.equal(validGatewayForm('token',form(scope),basic,prepare),true);
+  }
+});

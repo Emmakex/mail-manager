@@ -299,7 +299,7 @@ def verify(gateway=False, existing=False, edge=False, migration=False):
         fresh=refresh_scoped(new["refresh_token"])
         verify_claim(fresh["access_token"],{"mail:read","mail:prepare"})
         fixture=dict(policy=policy,introspection=dict(rs,endpoint="https://localhost:18445/realms/mail-manager/protocol/openid-connect/token/introspect"),
-                     readToken=old["access_token"],prepareToken=fresh["access_token"],fixtureDir=str(FIXTURE),caPath=str(ROOT/"tls.crt"))
+                     readToken=old["access_token"],prepareToken=fresh["access_token"],readRefresh=old["refresh_token"],prepareRefresh=fresh["refresh_token"],clientId=rp["clientId"],clientSecret=rp["clientSecret"],fixtureDir=str(FIXTURE),caPath=str(ROOT/"tls.crt"))
         result=subprocess.run(["node","ops/mail-issuer-prepare-check.ts"],input=json.dumps(fixture),text=True,timeout=75)
         assert result.returncode==0,"real prepare MCP scope test failed"
         for token in (old["refresh_token"],fresh["refresh_token"]):
