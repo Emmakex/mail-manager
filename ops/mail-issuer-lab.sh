@@ -180,3 +180,8 @@ if [ "${MAIL_LAB_SESSION_BOUNDARIES:-0}" = 1 ]; then
   NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-session-long
   NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-existing
 fi
+
+# Exercise reviewed production-shaped settings and rollback before any accelerated overrides.
+if [ "${MAIL_LAB_SESSION_OPERATOR:-0}" = 1 ]; then
+  NODE_EXTRA_CA_CERTS="$WORK/tls.crt" python3 ops/mail-issuer-lab.py verify-session-operator
+fi
