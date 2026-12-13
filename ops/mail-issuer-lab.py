@@ -96,7 +96,65 @@ def add_prepare_scope_in_lab():
     apply_prepare_scope(admin,CALLBACK,policy,ident)
     print("PASS: optional prepare scope added to existing disposable realm",flush=True)
 
-def verify(gateway=False, existing=False, edge=False, migration=False):
+def configure_session_policy_lab(long_client):
+    """Scaled session lifetime experiment. Disposable CI realm only."""
+    context=ssl.create_default_context(cafile=str(ROOT/"tls.crt"))
+    op=urllib.request.build_opener(urllib.request.ProxyHandler({}),LocalTLS(context=context),NoRedirect())
+    base="https://localhost:18445"
+    env=dict(line.split("=",1) for line in (ROOT/"keycloak.env").read_text().splitlines())
+    form=dict(grant_type="password",client_id="admin-cli",username=env["KC_BOOTSTRAP_ADMIN_USERNAME"],
+              password=env["KC_BOOTSTRAP_ADMIN_PASSWORD"])
+    req=urllib.request.Request(base+"/realms/master/protocol/openid-connect/token",data=urllib.parse.urlencode(form).encode())
+    with op.open(req,timeout=15) as result:
+        token=json.loads(result.read(65536))["access_token"]
+    prefix="/admin/realms/mail-manager"
+    def admin(method,path,data=None):
+        assert path==prefix or path.startswith(prefix+"/"),"invalid session lab route"
+        req=urllib.request.Request(base+path,method=method,
+            headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},
+            data=json.dumps(data).encode() if data is not None else None)
+        with op.open(req,timeout=15) as result:
+            body=result.read(1048577)
+            assert len(body)<=1048576,"session lab admin response limit"
+            return result.status,json.loads(body) if body else None
+    status,settings=admin("GET",prefix)
+    assert status==200 and settings["realm"]=="mail-manager"
+    # Accelerated equivalents of the proposed SSO ceiling, old default client
+    # cap and longer ChatGPT-only client cap. No production timeout values.
+    limits=dict(ssoSessionIdleTimeout=120,ssoSessionMaxLifespan=120,
+                clientSessionIdleTimeout=30,clientSessionMaxLifespan=30,
+                accessTokenLifespan=10)
+    assert admin("PUT",prefix,limits)[0]==204,"realm lab settings rejected"
+    status,settings=admin("GET",prefix)
+    assert status==200 and all(settings.get(k)==v for k,v in limits.items()),"realm lab settings mismatch"
+    status,clients=admin("GET",prefix+"/clients")
+    assert status==200
+    targets=[x for x in clients if x.get("clientId")=="mail-manager-chatgpt"]
+    assert len(targets)==1,"session lab client missing"
+    client=targets[0]
+    assert client["publicClient"] is False and client["standardFlowEnabled"] is True
+    assert client["attributes"]["pkce.code.challenge.method"]=="S256"
+    path=prefix+"/clients/"+client["id"]
+    status,client=admin("GET",path)
+    assert status==200
+    status,scopes=admin("GET",path+"/optional-client-scopes")
+    assert status==200 and {s["name"] for s in scopes}=={"mail:read","mail:prepare"},"unexpected lab scope inventory"
+    attrs=dict(client.get("attributes",{}))
+    keys=("client.session.idle.timeout","client.session.max.lifespan")
+    assert all(not attrs.get(k) or attrs[k]=="0" for k in keys),"unexpected preexisting lab override"
+    if long_client:
+        for k in keys: attrs[k]="120"
+        client["attributes"]=attrs
+        assert admin("PUT",path,client)[0]==204,"client lab override rejected"
+        status,updated=admin("GET",path)
+        assert status==200 and all(updated["attributes"].get(k)=="120" for k in keys),"client lab override mismatch"
+        assert updated["attributes"]["pkce.code.challenge.method"]=="S256"
+        assert updated["publicClient"] is False and updated["standardFlowEnabled"] is True
+    status,scopes=admin("GET",path+"/optional-client-scopes")
+    assert status==200 and {s["name"] for s in scopes}=={"mail:read","mail:prepare"},"session policy changed scopes"
+    print("PASS: disposable realm session settings and exact optional scopes verified",flush=True)
+
+def verify(gateway=False, existing=False, edge=False, migration=False, session_policy=None):
     fixture=ROOT/"existing" if existing else FIXTURE
     origin="https://existing.example.invalid" if existing else ORIGIN
     callback="https://chatgpt.com/connector/oauth/existing-ci-fixture" if existing else CALLBACK
@@ -209,6 +267,9 @@ def verify(gateway=False, existing=False, edge=False, migration=False):
     def exchange(code,verifier,requested_resource=resource,auth=credentials):
         return send(session(),meta["token_endpoint"],dict(grant_type="authorization_code",
             client_id=rp["clientId"],code=code,code_verifier=verifier,redirect_uri=callback,resource=requested_resource),auth)
+    if session_policy is not None:
+        assert not (gateway or existing or edge or migration)
+        configure_session_policy_lab(session_policy=="long")
     code,verifier=authorize()
     status,_,body=exchange(code,verifier)
     assert status==200,"confidential token exchange failed"
@@ -268,6 +329,29 @@ def verify(gateway=False, existing=False, edge=False, migration=False):
         fixture=dict(policy=policy,introspection=dict(rs,endpoint="https://localhost:18445/realms/mail-manager/protocol/openid-connect/token/introspect"),token=token)
         result=subprocess.run(["node","ops/mail-issuer-policy-check.ts"],input=json.dumps(fixture),text=True,timeout=30)
         assert result.returncode==0,"real MCP resource policy or status test failed"
+    if session_policy is not None:
+        import time
+        # The maximum, unlike idle, is not extended by refreshing. Wait past
+        # the 30-second default client max; access token is already expired.
+        time.sleep(35)
+        def refresh_session(token):
+            return send(session(),meta["token_endpoint"],dict(grant_type="refresh_token",
+                client_id=rp["clientId"],refresh_token=token,resource=resource),credentials)
+        status,_,body=refresh_session(tokens["refresh_token"])
+        if session_policy=="short":
+            assert status==400 and json.loads(body).get("error")=="invalid_grant","default client maximum not enforced"
+            print("PASS: default client refresh expired despite longer realm SSO ceiling",flush=True)
+        else:
+            assert status==200,"explicit client override did not survive default maximum"
+            fresh=json.loads(body)
+            check_mcp(fresh["access_token"])
+            status,_,_=send(session(),meta["revocation_endpoint"],
+                dict(token=fresh["refresh_token"],token_type_hint="refresh_token"),credentials)
+            assert status==200,"session experiment revocation failed"
+            status,_,body=refresh_session(fresh["refresh_token"])
+            assert status==400 and json.loads(body).get("error")=="invalid_grant","revoked long session refreshed"
+            print("PASS: explicit client override survives default cap; resource policy and revocation preserved",flush=True)
+        return
     if migration:
         assert not gateway and not existing and not edge,"migration must use private lab issuer"
         add_prepare_scope_in_lab()
@@ -339,6 +423,8 @@ if __name__=="__main__":
             realm.CLIENT="existing-fixture-chatgpt"
             realm.SCOPE="existing:read"
             realm.write_private_package(ROOT/"existing","https://existing.example.invalid","https://chatgpt.com/connector/oauth/existing-ci-fixture")
+        elif sys.argv[1] in ("verify-session-short","verify-session-long"):
+            verify(session_policy=sys.argv[1].removeprefix("verify-session-"))
         elif sys.argv[1]=="verify-prepare-migration":
             verify(migration=True)
         elif sys.argv[1] in ("verify","gateway","verify-existing","edge"):
