@@ -1204,7 +1204,7 @@
     },
     {
       "path": "src/oauth-connection-trace.ts",
-      "gitBlob": "ef172ceb08181c60715830a92e2013cbef2d6c26",
+      "gitBlob": "a441dc42fdb1e8cbd5def7be4b300b3bcf530840",
       "mode": "100644"
     },
     {
@@ -1214,7 +1214,7 @@
     },
     {
       "path": "src/oauth-gateway.ts",
-      "gitBlob": "c1544cdbcd4a66be4059fb3ab3ede19f0252defb",
+      "gitBlob": "30a18b980ed05bee4c97861eaf0f4240cea8856b",
       "mode": "100644"
     },
     {
@@ -1521,6 +1521,14 @@
       "ops/mail-issuer-lab.py",
       "ops/mail-issuer-prepare-check.ts",
       "src/oauth-gateway-routing.ts"
+    ]
+  },
+  "auditCandidate": {
+    "baseCommit": "40deff4afb48e89bbe50d23a837749945f06b571",
+    "purpose": "Opt-in redacted lifecycle audit; no deployment or release publication",
+    "files": [
+      "src/oauth-connection-trace.ts",
+      "src/oauth-gateway.ts"
     ]
   }
 }
