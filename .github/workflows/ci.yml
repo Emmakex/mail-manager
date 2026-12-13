@@ -61,7 +61,7 @@ jobs:
       - name: WireGuard migration offline syntax and regression checks
         run: |
           for f in ops/ovh-wireguard-*.sh; do bash -n "$f"; done
-          python3 -m py_compile ops/ovh-wireguard-owner-preflight.py ops/owner_wireguard_private_tls.py ops/owner_wireguard_migration_profiles.py
+          python3 -m py_compile ops/ovh-wireguard-owner-preflight.py ops/owner_wireguard_private_tls.py ops/owner_wireguard_migration_profiles.py ops/owner_private_hostname.py
           PYTHONPATH=ops python3 -m unittest discover -s ops -p 'test_owner_wireguard_migration.py'
       - name: Commercial dispatch operator syntax
         run: bash -n release/ovh-commercial-dispatch.sh
