@@ -14,15 +14,23 @@ class SessionPolicyTest(unittest.TestCase):
         return deepcopy(self.realm),deepcopy(self.client)
     def admin(self,method,path,data):
         self.writes.append((method,path,deepcopy(data)))
-        if path==REALM:self.realm.update(data)
-        else:self.client=deepcopy(data)
+        if path==REALM:
+            for attr,field in zip(KEYS,FIELDS[:2]):
+                if int(self.client["attributes"].get(attr,0))>data[field]:
+                    return 400,None
+            self.realm.update(data)
+        else:
+            for attr,field in zip(KEYS,FIELDS[:2]):
+                if int(data["attributes"].get(attr,0))>self.realm[field]:
+                    return 400,None
+            self.client=deepcopy(data)
         return 204,None
     def test_exact_plan_and_order(self):
         with patch("mail_session_policy.read_policy",side_effect=self.read):
             p=plan(self.admin,"",{})
             self.assertEqual(p["afterRealm"],dict(zip(FIELDS,(86400,604800,1800,36000))))
             self.assertTrue(apply_reviewed(self.admin,"",{},p))
-            self.assertEqual([x[1] for x in self.writes],[REALM+"/clients/fixture",REALM])
+            self.assertEqual([x[1] for x in self.writes],[REALM,REALM+"/clients/fixture"])
             self.assertEqual(self.client["attributes"]["pkce.code.challenge.method"],"S256")
     def test_drift_rejected_before_write(self):
         with patch("mail_session_policy.read_policy",side_effect=self.read):
@@ -41,16 +49,16 @@ class SessionPolicyTest(unittest.TestCase):
             p=plan(self.admin,"",{})
             apply_reviewed(self.admin,"",{},p)
             self.assertTrue(rollback_reviewed(self.admin,"",{},p))
-            self.assertEqual([x[1] for x in self.writes][-2:],[REALM,REALM+"/clients/fixture"])
+            self.assertEqual([x[1] for x in self.writes][-2:],[REALM+"/clients/fixture",REALM])
             self.assertEqual(plan(self.admin,"",{}),p)
             self.assertTrue(rollback_reviewed(self.admin,"",{},p))
             self.assertEqual(len(self.writes),4)
-    def test_partial_client_update_rollback(self):
+    def test_partial_realm_update_rollback(self):
         with patch("mail_session_policy.read_policy",side_effect=self.read):
             p=plan(self.admin,"",{})
-            self.client["attributes"].update(p["afterClient"])
+            self.realm.update(p["afterRealm"])
             self.assertTrue(rollback_reviewed(self.admin,"",{},p))
-            self.assertEqual([x[1] for x in self.writes],[REALM+"/clients/fixture"])
+            self.assertEqual([x[1] for x in self.writes],[REALM])
     def test_rollback_unknown_state_rejected(self):
         with patch("mail_session_policy.read_policy",side_effect=self.read):
             p=plan(self.admin,"",{})
