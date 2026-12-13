@@ -78,9 +78,9 @@ transport_ok(){
   (cd "$R"; sha256sum --check --status manifest.sha256; sha256sum --check --status service.sha256)
 }
 closed(){
-  ! systemctl is-active --quiet "$WG"
-  ! ip link show wg-mail-owner >/dev/null 2>&1
-  ! nft list table inet mail_wg_owner_private >/dev/null 2>&1
+  if systemctl is-active --quiet "$WG"; then return 1; fi
+  if ip link show wg-mail-owner >/dev/null 2>&1; then return 1; fi
+  if nft list table inet mail_wg_owner_private >/dev/null 2>&1; then return 1; fi
   absent "$SITE"
   test -z "$(iptables-save | grep mail-wg-owner-private || true)"
   test -z "$(ss -H -lun 'sport = :51820')"
@@ -176,7 +176,23 @@ rollback_after_failure(){
   if [ "$rc" != 0 ]; then
     echo PRIVATE_HOSTNAME_APPLY_FAILED >&2
     state RECONCILE || true
-    if (set -e; systemctl stop "$WG"; closed; known_files; set_files old; start_services; state ROLLED_BACK); then
+    # Do not put an errexit-dependent function or subshell in an if condition:
+    # Bash disables errexit throughout that context. Capture the standalone
+    # subshell's result instead, with fail-closed checks enabled inside it.
+    local recovery_rc=0
+    set +e
+    (
+      set -Eeuo pipefail
+      systemctl stop "$WG"
+      closed
+      known_files
+      set_files old
+      start_services
+      state ROLLED_BACK
+    )
+    recovery_rc=$?
+    set -e
+    if [ "$recovery_rc" = 0 ]; then
       echo PRIVATE_HOSTNAME_ROLLED_BACK
     else
       systemctl stop "$WG" || true
