@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 from copy import deepcopy
-from mail_session_policy import plan,apply_reviewed,REALM,FIELDS,KEYS
+from mail_session_policy import plan,apply_reviewed,rollback_reviewed,REALM,FIELDS,KEYS
 
 class SessionPolicyTest(unittest.TestCase):
     def setUp(self):
@@ -34,4 +34,26 @@ class SessionPolicyTest(unittest.TestCase):
         with patch("mail_session_policy.read_policy",side_effect=self.read):
             self.client["attributes"][KEYS[0]]="60"
             with self.assertRaises(ValueError):plan(self.admin,"",{})
+            self.assertEqual(self.writes,[])
+
+    def test_exact_rollback_and_idempotence(self):
+        with patch("mail_session_policy.read_policy",side_effect=self.read):
+            p=plan(self.admin,"",{})
+            apply_reviewed(self.admin,"",{},p)
+            self.assertTrue(rollback_reviewed(self.admin,"",{},p))
+            self.assertEqual([x[1] for x in self.writes][-2:],[REALM,REALM+"/clients/fixture"])
+            self.assertEqual(plan(self.admin,"",{}),p)
+            self.assertTrue(rollback_reviewed(self.admin,"",{},p))
+            self.assertEqual(len(self.writes),4)
+    def test_partial_client_update_rollback(self):
+        with patch("mail_session_policy.read_policy",side_effect=self.read):
+            p=plan(self.admin,"",{})
+            self.client["attributes"].update(p["afterClient"])
+            self.assertTrue(rollback_reviewed(self.admin,"",{},p))
+            self.assertEqual([x[1] for x in self.writes],[REALM+"/clients/fixture"])
+    def test_rollback_unknown_state_rejected(self):
+        with patch("mail_session_policy.read_policy",side_effect=self.read):
+            p=plan(self.admin,"",{})
+            self.realm[FIELDS[0]]=9999
+            with self.assertRaises(ValueError):rollback_reviewed(self.admin,"",{},p)
             self.assertEqual(self.writes,[])
