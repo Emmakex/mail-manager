@@ -17,7 +17,7 @@ import {createMailboxReadClient} from './mailbox-read-client.ts';
 import {createLedgerReadClient} from './ledger-read-client.ts';
 import {createCrmPrepareClient,CRM_PREPARE_SOCKET} from './crm-prepare-client.ts';
 import {gatewayConfig,paths,authorizationMetadata,selectGatewayRoute,validGatewayForm,allowedIssuerRedirect} from './oauth-gateway-routing.ts';
-import {makeConnectionTrace} from './oauth-connection-trace.ts';
+import {makeConnectionTrace,makeOAuthLifecycleAudit} from './oauth-connection-trace.ts';
 
 function obj(v:unknown):Record<string,unknown>{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('invalid configuration');return v as Record<string,unknown>;}
 async function privateJson(path:string){
@@ -106,7 +106,7 @@ export async function startMailGateway(dir:string,caPath:string,port=18082,prepa
   const commercialCapture=captureFlag==='1'?createPdfCommercialCaptureClient():undefined;
   const referenceOnly=process.env.MAIL_OAUTH_PDF_REFERENCE==='1'||!!pilot;
   const inner=makeStatusLab(policy,reads,ledger,prepare,referenceOnly,undefined,undefined,pilot,pdfReceipt,commercialPdf,commercialCapture),innerPort=await bind(inner,0);
-  const trace=makeConnectionTrace(process.env.MAIL_OAUTH_TRACE==='1');
+  const trace=process.env.MAIL_OAUTH_AUDIT==='1'?makeOAuthLifecycleAudit(true):makeConnectionTrace(process.env.MAIL_OAUTH_TRACE==='1');
   let active=0;
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:16384},(req,res)=>{
     if(active>=24){reply(res,503,'busy');return;}
