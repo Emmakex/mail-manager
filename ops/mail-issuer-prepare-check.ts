@@ -19,7 +19,7 @@ async function verify(){
   const chunks:Buffer[]=[];let size=0;
   for await(const chunk of process.stdin){const b=Buffer.from(chunk);size+=b.length;requireCheck(size<=65536,'fixture limit');chunks.push(b);}
   const cfg=JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-    policy:Parameters<typeof createResourcePolicy>[0];introspection:Parameters<typeof createIntrospector>[0];readToken:string;prepareToken:string;fixtureDir:string;caPath:string};
+    policy:Parameters<typeof createResourcePolicy>[0];introspection:Parameters<typeof createIntrospector>[0];readToken:string;prepareToken:string;readRefresh:string;prepareRefresh:string;clientId:string;clientSecret:string;fixtureDir:string;caPath:string};
   requireCheck(cfg.introspection.endpoint==='https://localhost:18445/realms/mail-manager/protocol/openid-connect/token/introspect','unexpected endpoint');
   const inspect=createIntrospector(cfg.introspection);
   const policy=createResourcePolicy(cfg.policy,inspect,Date.now,true);
@@ -52,7 +52,7 @@ async function verify(){
   }finally{server.closeAllConnections();await new Promise<void>(ok=>server.close(()=>ok()));}
   await verifyGateway(cfg);
 }
-async function verifyGateway(cfg:{readToken:string;prepareToken:string;fixtureDir:string;caPath:string}){
+async function verifyGateway(cfg:{readToken:string;prepareToken:string;readRefresh:string;prepareRefresh:string;clientId:string;clientSecret:string;fixtureDir:string;caPath:string}){
   const dir=await mkdtemp(join(tmpdir(),'crm-gateway-'));
   const child=spawn('python3',['-B','test/crm-prepare-fixture.py',dir,'gateway'],{stdio:['ignore','pipe','pipe']});
   const done=new Promise<number|null>((ok,fail)=>{child.once('error',fail);child.once('exit',ok);});
@@ -79,6 +79,18 @@ async function verifyGateway(cfg:{readToken:string;prepareToken:string;fixtureDi
     });req.on('error',fail);req.end(data);
   });
   const path='/mcp/mail-manager',metadata='/.well-known/oauth-protected-resource'+path;
+  requireCheck(cfg.clientId==='mail-manager-chatgpt'&&/^[a-f0-9]{64}$/.test(cfg.clientSecret),'invalid synthetic client');
+  const refresh=(port:number,token:string,scope:string)=>new Promise<{status:number;body:string}>((ok,fail)=>{
+    const data=Buffer.from(new URLSearchParams({grant_type:'refresh_token',client_id:cfg.clientId,refresh_token:token,resource:'https://mail.example.invalid'+path,scope}).toString());
+    const req=request({hostname:'127.0.0.1',port,path:'/realms/mail-manager/protocol/openid-connect/token',method:'POST',
+      headers:{host:'mail.example.invalid',authorization:'Basic '+Buffer.from(cfg.clientId+':'+cfg.clientSecret).toString('base64'),'content-type':'application/x-www-form-urlencoded','content-length':String(data.length)},
+      signal:AbortSignal.timeout(15000)},res=>{
+      const parts:Buffer[]=[];let size=0;
+      res.on('data',p=>{size+=p.length;if(size>262144)res.destroy(Error('response limit'));else parts.push(p);});
+      res.on('error',fail);res.on('aborted',()=>fail(Error('response aborted')));
+      res.on('end',()=>ok({status:res.statusCode??0,body:Buffer.concat(parts).toString('utf8')}));
+    });req.on('error',fail);req.end(data);
+  });
   try{
     const {snapshot}=JSON.parse(await first);
     const input={brand:'kairoseth',outreach:'OUT-0099',snapshot};
@@ -87,6 +99,7 @@ async function verifyGateway(cfg:{readToken:string;prepareToken:string;fixtureDi
     const off=await call(app.port,metadata);
     requireCheck(off.status===200&&JSON.stringify(JSON.parse(off.body).scopes_supported)==='["mail:read"]','default metadata changed');
     requireCheck((await call(app.port,path,cfg.prepareToken,'tools/list')).status===403,'default accepted write token');
+    requireCheck((await refresh(app.port,cfg.prepareRefresh,'mail:read mail:prepare')).status===400,'disabled prepare refresh accepted');
     await app.close();app=undefined;
     process.env.MAIL_OAUTH_PREPARE='1';
     let failed=false;try{const unexpected=await startMailGateway(cfg.fixtureDir,cfg.caPath,0,join(dir,'absent'));await unexpected.close();}catch{failed=true;}
@@ -97,16 +110,29 @@ async function verifyGateway(cfg:{readToken:string;prepareToken:string;fixtureDi
     const rpc=async(token:string,method:string,params:Record<string,unknown>={})=>{
       const r=await call(app!.port,path,token,method,params);requireCheck(r.status===200,'gateway MCP rejected');return JSON.parse(r.body);
     };
-    const readList=await rpc(cfg.readToken,'tools/list');
+    requireCheck((await refresh(app.port,cfg.prepareRefresh,'mail:read mail:prepare mail:send')).status===400,'send refresh scope accepted');
+    const renewed=await refresh(app.port,cfg.prepareRefresh,'mail:read mail:prepare');
+    requireCheck(renewed.status===200,'explicit combined refresh failed');
+    const next=JSON.parse(renewed.body);
+    requireCheck(typeof next.access_token==='string'&&typeof next.refresh_token==='string'&&next.scope.split(' ').sort().join(' ')==='mail:prepare mail:read','refreshed grant mismatch');
+    const readAttempt=await refresh(app.port,cfg.readRefresh,'mail:read mail:prepare');
+    let readToken=cfg.readToken;
+    if(readAttempt.status===200){
+      const readGrant=JSON.parse(readAttempt.body);
+      requireCheck(typeof readGrant.access_token==='string'&&readGrant.scope==='mail:read','issuer expanded read-only refresh grant');
+      readToken=readGrant.access_token;
+    }else requireCheck(readAttempt.status===400&&['invalid_scope','invalid_grant'].includes(JSON.parse(readAttempt.body).error),'unexpected read scope response');
+    console.log('PASS: real gateway combined refresh; disabled mode and original read grant cannot elevate; send denied');
+    const readList=await rpc(readToken,'tools/list');
     requireCheck(JSON.stringify(readList).includes('mail_prepare_draft')&&!JSON.stringify(readList).includes('mail_send_approved'),'gateway read discovery mismatch');
-    const writeList=await rpc(cfg.prepareToken,'tools/list');
+    const writeList=await rpc(next.access_token,'tools/list');
     requireCheck(JSON.stringify(writeList).includes('mail_prepare_draft')&&!JSON.stringify(writeList).includes('mail_send_approved'),'gateway write list mismatch');
-    const denied=await rpc(cfg.readToken,'tools/call',{name:'mail_prepare_draft',arguments:input});
+    const denied=await rpc(readToken,'tools/call',{name:'mail_prepare_draft',arguments:input});
     requireCheck(denied.result?.isError===true&&denied.result?._meta?.['mcp/www_authenticate']?.length===1&&denied.result._meta['mcp/www_authenticate'][0].includes('insufficient_scope')&&denied.result._meta['mcp/www_authenticate'][0].includes('mail:read mail:prepare'),'gateway read challenge missing');
-    const bad=await rpc(cfg.prepareToken,'tools/call',{name:'mail_prepare_draft',arguments:{...input,body:'unsafe'}});
+    const bad=await rpc(next.access_token,'tools/call',{name:'mail_prepare_draft',arguments:{...input,body:'unsafe'}});
     requireCheck(/error|isError/i.test(JSON.stringify(bad)),'raw input accepted');
     const callPrepare=async()=>{
-      const msg=await rpc(cfg.prepareToken,'tools/call',{name:'mail_prepare_draft',arguments:input});
+      const msg=await rpc(next.access_token,'tools/call',{name:'mail_prepare_draft',arguments:input});
       requireCheck(msg.result&&!msg.result.isError,'private preparation failed');
       return JSON.parse(msg.result.content[0].text);
     };
