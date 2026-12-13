@@ -105,18 +105,36 @@ def session_lab_admin():
     form=dict(grant_type="password",client_id="admin-cli",username=env["KC_BOOTSTRAP_ADMIN_USERNAME"],
               password=env["KC_BOOTSTRAP_ADMIN_PASSWORD"])
     req=urllib.request.Request(base+"/realms/master/protocol/openid-connect/token",data=urllib.parse.urlencode(form).encode())
-    with op.open(req,timeout=15) as result:
-        token=json.loads(result.read(65536))["access_token"]
+    try:
+        with op.open(req,timeout=15) as result:
+            token=json.loads(result.read(65536))["access_token"]
+    except urllib.error.HTTPError as error:
+        status=error.code
+        error.close()
+        raise AssertionError("session admin authentication HTTP "+str(status)) from None
     prefix="/admin/realms/mail-manager"
     def admin(method,path,data=None):
         assert path==prefix or path.startswith(prefix+"/"),"invalid session lab route"
         req=urllib.request.Request(base+path,method=method,
             headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},
             data=json.dumps(data).encode() if data is not None else None)
-        with op.open(req,timeout=15) as result:
-            body=result.read(1048577)
-            assert len(body)<=1048576,"session lab admin response limit"
-            return result.status,json.loads(body) if body else None
+        # Emit only fixed endpoint classes and HTTP status, never provider body,
+        # path values, client identifiers, credentials or headers.
+        suffix=path[len(prefix):]
+        endpoint=("realm" if not suffix else "user" if suffix.startswith("/users/") else
+                  "optional-scopes" if suffix.endswith("/optional-client-scopes") else
+                  "default-scopes" if suffix.endswith("/default-client-scopes") else
+                  "client-list" if suffix.startswith("/clients?") or suffix=="/clients" else
+                  "client-detail" if suffix.startswith("/clients/") else "other")
+        try:
+            with op.open(req,timeout=15) as result:
+                body=result.read(1048577)
+                assert len(body)<=1048576,"session lab admin response limit"
+                return result.status,json.loads(body) if body else None
+        except urllib.error.HTTPError as error:
+            status=error.code
+            error.close()
+            raise AssertionError("session admin "+method+" "+endpoint+" HTTP "+str(status)) from None
     return admin
 
 def configure_session_policy_lab(long_client):
