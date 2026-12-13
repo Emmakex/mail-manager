@@ -148,20 +148,35 @@ fi
 printf 'This briefly interrupts both OAuth connectors. Type RECOVER KEYCLOAK ADMIN: '
 read -r CONFIRM
 test "$CONFIRM" = "RECOVER KEYCLOAK ADMIN"
-read -r -s -p 'Choose a new temporary admin password (at least 20 characters): ' RECOVERY_PASSWORD
+# Never print credentials, their length, or any database output.
+abort_before_mutation(){
+  printf '%s\n' "$1" NO_RECOVERY_MUTATION_ATTEMPTED >&2
+  exit 1
+}
+if ! IFS= read -r -s -p 'Choose a new temporary admin password (at least 20 characters): ' RECOVERY_PASSWORD; then
+  printf '\n'
+  abort_before_mutation RECOVERY_PASSWORD_INPUT_FAILED
+fi
 printf '\n'
-read -r -s -p 'Repeat temporary password: ' REPEAT
+if ! IFS= read -r -s -p 'Repeat temporary password: ' REPEAT; then
+  printf '\n'
+  abort_before_mutation RECOVERY_PASSWORD_CONFIRMATION_INPUT_FAILED
+fi
 printf '\n'
-test "$RECOVERY_PASSWORD" = "$REPEAT"
-test "${#RECOVERY_PASSWORD}" -ge 20
+if [ "$RECOVERY_PASSWORD" != "$REPEAT" ]; then
+  unset REPEAT
+  abort_before_mutation RECOVERY_PASSWORD_MISMATCH
+fi
 unset REPEAT
-BACKUP="$(mktemp -d "$HOME/.keycloak-recovery-backup.XXXXXXXX")"
-timeout 180 docker exec "$PG" pg_dump -U smmidentity -d smmidentity -Fc > "$BACKUP/identity.dump" 2>"$BACKUP/pg_dump.stderr"
-test -s "$BACKUP/identity.dump"
-timeout 60 docker exec -i "$PG" pg_restore -l < "$BACKUP/identity.dump" >/dev/null
-(cd "$BACKUP"; sha256sum identity.dump > SHA256SUMS; sha256sum -c SHA256SUMS >/dev/null)
-echo "IDENTITY_BACKUP_ARCHIVE_OK"
+[ "${#RECOVERY_PASSWORD}" -ge 20 ] || abort_before_mutation RECOVERY_PASSWORD_TOO_SHORT
+echo RECOVERY_PASSWORD_VALIDATED
+BACKUP="$(mktemp -d "$HOME/.keycloak-recovery-backup.XXXXXXXX")" || abort_before_mutation RECOVERY_BACKUP_DIRECTORY_FAILED
 echo "PRIVATE_BACKUP_DIRECTORY=$BACKUP"
+timeout 180 docker exec "$PG" pg_dump -U smmidentity -d smmidentity -Fc > "$BACKUP/identity.dump" 2>"$BACKUP/pg_dump.stderr" || abort_before_mutation RECOVERY_BACKUP_DUMP_FAILED
+test -s "$BACKUP/identity.dump" || abort_before_mutation RECOVERY_BACKUP_EMPTY
+timeout 60 docker exec -i "$PG" pg_restore -l < "$BACKUP/identity.dump" >/dev/null 2>"$BACKUP/pg_restore.stderr" || abort_before_mutation RECOVERY_BACKUP_VALIDATION_FAILED
+(cd "$BACKUP"; sha256sum identity.dump > SHA256SUMS && sha256sum -c SHA256SUMS >/dev/null) || abort_before_mutation RECOVERY_BACKUP_CHECKSUM_FAILED
+echo "IDENTITY_BACKUP_ARCHIVE_OK"
 test "$(inventory)" = "1|1|1|1"
 test "$(master_users)" = "0"
 STOPPED=1
