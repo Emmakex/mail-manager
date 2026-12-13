@@ -234,12 +234,12 @@
     },
     {
       "path": "ops/mail-issuer-lab.py",
-      "gitBlob": "d3bf7cdfec5f3351075ac4059d07818d7d7a2569",
+      "gitBlob": "57b2609cb620564b03264cb4fba11d8f138ef641",
       "mode": "100644"
     },
     {
       "path": "ops/mail-issuer-lab.sh",
-      "gitBlob": "4bb4fcccd2121399f29b13cf59e030a53978f13a",
+      "gitBlob": "ca04eb419c50d54e25d9b9c577cb7b5fcc67e900",
       "mode": "100644"
     },
     {
@@ -1530,5 +1530,9 @@
       "src/oauth-connection-trace.ts",
       "src/oauth-gateway.ts"
     ]
+  },
+  "sessionLabCandidate": {
+    "baseCommit": "217d0f09236e2a0126aa7612c22f33b64eb6c350",
+    "purpose": "Disposable accelerated ordinary client session and revocation test; no production setting change"
   }
 }
