@@ -1,11 +1,18 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import {createConnection} from 'node:net';
 import {crmPrepareSchema,type CrmPrepare} from './crm-prepare-tool.ts';
+import {replyReferenceSchema} from './reply-contract.ts';
+import type {CrmReplyPrepare} from './crm-reply-tool.ts';
 export const CRM_PREPARE_SOCKET='/run/mail-crm-prepare.sock';
 const LIMIT=4096;
 export function createCrmPrepareClient(socketPath=CRM_PREPARE_SOCKET):CrmPrepare{
-  return async input=>{
-    const data=Buffer.from(JSON.stringify(crmPrepareSchema.parse(input)));
+  return async input=>requestPreparation(socketPath,crmPrepareSchema.parse(input));
+}
+export function createCrmReplyClient(socketPath=CRM_PREPARE_SOCKET):CrmReplyPrepare{
+  return async input=>requestPreparation(socketPath,replyReferenceSchema.parse(input));
+}
+async function requestPreparation(socketPath:string,input:unknown){
+    const data=Buffer.from(JSON.stringify(input));
     if(data.length>LIMIT)throw Error('request limit');
     return await new Promise((ok,fail)=>{
       const conn=createConnection({path:socketPath,allowHalfOpen:true});
@@ -25,5 +32,4 @@ export function createCrmPrepareClient(socketPath=CRM_PREPARE_SOCKET):CrmPrepare
         }catch(e){fail(e);}finally{conn.destroy();}
       });
     });
-  };
 }

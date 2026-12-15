@@ -729,7 +729,7 @@
     },
     {
       "path": "ops/owner-reviewed-dispatch-worker.ts",
-      "gitBlob": "2df9bd36a52ebb281cf9eaa5bbd091cb26d5805a",
+      "gitBlob": "7a4b3e8a9a80e2574dc5ade730df8273ca0f111c",
       "mode": "100644"
     },
     {
@@ -994,7 +994,7 @@
     },
     {
       "path": "src/commercial-pdf-draft-reader.ts",
-      "gitBlob": "5015a03ae39affc07659becbd5656a98273e338f",
+      "gitBlob": "cf1093f400bcd9f1434dc1e4da9aa47eebd5d524",
       "mode": "100644"
     },
     {
@@ -1104,17 +1104,22 @@
     },
     {
       "path": "src/contact-preflight.ts",
-      "gitBlob": "74000d97695a6455bd2583b87a2e68ce994f6517",
+      "gitBlob": "b9a3a3fc31eb968af54600110bc2cbe0eaa5bf03",
       "mode": "100644"
     },
     {
       "path": "src/crm-prepare-client.ts",
-      "gitBlob": "83fd9ae4e498e7dab54ac5af97fc158985c60373",
+      "gitBlob": "45d79f25e94618fc5a373bfdf8810c85f39a3915",
       "mode": "100644"
     },
     {
       "path": "src/crm-prepare-tool.ts",
       "gitBlob": "6fc756db34c25327f0061f75f835a8bce79ff632",
+      "mode": "100644"
+    },
+    {
+      "path": "src/crm-reply-tool.ts",
+      "gitBlob": "7350512e538472e74f8724bf74ac93dc46efe9fa",
       "mode": "100644"
     },
     {
@@ -1129,7 +1134,7 @@
     },
     {
       "path": "src/inbox.ts",
-      "gitBlob": "aaa95e00ccba3ef4d432be8744ac0450f852356b",
+      "gitBlob": "c74461a43b29f5db98fb979d6156307e34baf62d",
       "mode": "100644"
     },
     {
@@ -1154,7 +1159,7 @@
     },
     {
       "path": "src/ledger-read-query.ts",
-      "gitBlob": "d54bc79de6c223558452b455cc7caf98c768c414",
+      "gitBlob": "44f0fcc69be666a3bd14148924c281d1f48aa5e7",
       "mode": "100644"
     },
     {
@@ -1214,7 +1219,7 @@
     },
     {
       "path": "src/oauth-gateway.ts",
-      "gitBlob": "30a18b980ed05bee4c97861eaf0f4240cea8856b",
+      "gitBlob": "72160e0fb9ce11f89ef8478afbc74497c860b242",
       "mode": "100644"
     },
     {
@@ -1234,12 +1239,12 @@
     },
     {
       "path": "src/oauth-status-lab.ts",
-      "gitBlob": "c27519037dcffa0565a0e997a3d40ee6eb22cd3e",
+      "gitBlob": "61a915f786f84860a4fdb2d76c5876572e22e21f",
       "mode": "100644"
     },
     {
       "path": "src/outbox.ts",
-      "gitBlob": "4e44fbd993cc8f0665773bd360cc47534bd9da97",
+      "gitBlob": "eca3bb7d20d031456fa34a3826d1a96ebed9947f",
       "mode": "100644"
     },
     {
@@ -1259,12 +1264,12 @@
     },
     {
       "path": "src/owner-attachment-approval.ts",
-      "gitBlob": "907dbff2f95727498b2cb4313d82dfc3e053feef",
+      "gitBlob": "bf93952e86d3d305b4e29aa1d79cc8f185f273c4",
       "mode": "100644"
     },
     {
       "path": "src/owner-attachment-publisher.ts",
-      "gitBlob": "02711c8f2b78d4d523e564acd6e535c675e36b34",
+      "gitBlob": "d4c8b888edab68adaf40cf75050f62379f96af7d",
       "mode": "100644"
     },
     {
@@ -1279,12 +1284,12 @@
     },
     {
       "path": "src/owner-dispatch-plans.ts",
-      "gitBlob": "b6ff12044e2966f4d2fa0483c14e3f2fc7c0e2ac",
+      "gitBlob": "92202d632ce7a4f68bb7ae5d9c8997c0246768bf",
       "mode": "100644"
     },
     {
       "path": "src/owner-dispatch-profile.ts",
-      "gitBlob": "0ab88924d1e8d6690fc7d14c49b6f44c0a508a01",
+      "gitBlob": "531880b879fea1660a8159b4850a9e69275439d7",
       "mode": "100644"
     },
     {
@@ -1294,7 +1299,7 @@
     },
     {
       "path": "src/owner-draft-reader.ts",
-      "gitBlob": "5f15b52ee8916bd72427a9bd1455843ea89d2cab",
+      "gitBlob": "55131330faf6a8087d2ba528eac4672b1999736f",
       "mode": "100644"
     },
     {
@@ -1319,7 +1324,7 @@
     },
     {
       "path": "src/owner-review-plans.ts",
-      "gitBlob": "060a508321543b642e30db28659d67efa2a07638",
+      "gitBlob": "9672a34e8c57f52c80fd0c1d9d30d6a7f97bab16",
       "mode": "100644"
     },
     {
@@ -1329,7 +1334,7 @@
     },
     {
       "path": "src/owner-review-ui.ts",
-      "gitBlob": "2f9d53070de3886dbc5c8f9e17040771cd225282",
+      "gitBlob": "3fd5350f113a73eb6a611d46464f21b349910f52",
       "mode": "100644"
     },
     {
@@ -1339,7 +1344,7 @@
     },
     {
       "path": "src/owner-reviewed-dispatch.ts",
-      "gitBlob": "8d22fea2cc8679e822f05279bd7843c4461ea0a1",
+      "gitBlob": "b60ca9d141ce946777923149d988d8788f8e102e",
       "mode": "100644"
     },
     {
@@ -1478,18 +1483,23 @@
       "mode": "100644"
     },
     {
+      "path": "src/reply-contract.ts",
+      "gitBlob": "1e8560ae24bfb30c121116ed69b7a800b175cbca",
+      "mode": "100644"
+    },
+    {
       "path": "src/reviewed-send.ts",
-      "gitBlob": "4ee54636bc7d4a9ccc4f2b2981e6d1cd5ed5514b",
+      "gitBlob": "44eb946b1d8a5128e89addd65a90aabe7ac8ff66",
       "mode": "100644"
     },
     {
       "path": "src/send.ts",
-      "gitBlob": "d60d970a1135c8b3fc1f19171bafdf3e82e0bb3e",
+      "gitBlob": "7a57af502150b3a54997f33d30a0041b03a79964",
       "mode": "100644"
     },
     {
       "path": "src/server.ts",
-      "gitBlob": "d0012106292ebe3ab193849b8d6f6b72a23a3cfb",
+      "gitBlob": "27a3f14de5fd52aeba182710b4e12e9505743142",
       "mode": "100644"
     }
   ],
@@ -1542,6 +1552,34 @@
     "files": [
       "package.json",
       "package-lock.json"
+    ]
+  },
+  "replyCandidate": {
+    "baseCommit": "bc29489b0baad397828cef7d8a9caa0baaf8eb5e",
+    "purpose": "Opt-in text-only direct reply to exact accepted first contact, preserving private approval; no deployment or release publication",
+    "files": [
+      "ops/owner-reviewed-dispatch-worker.ts",
+      "src/commercial-pdf-draft-reader.ts",
+      "src/contact-preflight.ts",
+      "src/crm-prepare-client.ts",
+      "src/crm-reply-tool.ts",
+      "src/inbox.ts",
+      "src/ledger-read-query.ts",
+      "src/oauth-gateway.ts",
+      "src/oauth-status-lab.ts",
+      "src/outbox.ts",
+      "src/owner-attachment-approval.ts",
+      "src/owner-attachment-publisher.ts",
+      "src/owner-dispatch-plans.ts",
+      "src/owner-dispatch-profile.ts",
+      "src/owner-draft-reader.ts",
+      "src/owner-review-plans.ts",
+      "src/owner-review-ui.ts",
+      "src/owner-reviewed-dispatch.ts",
+      "src/reply-contract.ts",
+      "src/reviewed-send.ts",
+      "src/send.ts",
+      "src/server.ts"
     ]
   }
 }

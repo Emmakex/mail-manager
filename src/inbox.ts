@@ -80,3 +80,16 @@ export async function readMessage(mailbox:Mailbox,password:string,uid:number,exp
     return {...metadata,text:clean(Buffer.concat(chunks).toString('utf8'),MAX_TEXT_BYTES),possiblyTruncated:count>=MAX_TEXT_BYTES};
   });
 }
+
+// Dedicated reply preparation read: exact raw envelope (not sanitized,
+// truncated or substituted); never uses Reply-To or marks a message seen.
+export async function readReplyEnvelope(mailbox:Mailbox,password:string,uid:number,expectedValidity:string){
+  return withInbox(mailbox,password,async(client,_exists,validity)=>{
+    checkUidValidity(validity,expectedValidity);
+    const item=await client.fetchOne(uid,{uid:true,envelope:true},{uid:true});
+    if(!item||item.uid!==uid||!item.envelope)throw Error('Reply source unavailable');
+    const e=item.envelope;
+    return {uid,uidValidity:validity.toString(),subject:e.subject,from:(e.from??[]).map(a=>a.address),
+      messageId:e.messageId,inReplyTo:e.inReplyTo};
+  });
+}

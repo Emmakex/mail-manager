@@ -8,6 +8,7 @@ import type {ResourcePolicy} from './oauth-resource.ts';
 import {registerMailboxReads,type MailboxReads} from './mailbox-read-tools.ts';
 import {registerLedgerReads,type LedgerReads} from './ledger-read-tools.ts';
 import {registerCrmPrepare,type CrmPrepare} from './crm-prepare-tool.ts';
+import {registerCrmReply,type CrmReplyPrepare} from './crm-reply-tool.ts';
 
 import {registerCommercialPdfCapture,type CommercialPdfCaptureIntake} from './commercial-pdf-capture-tool.ts';
 import {registerCommercialPdfOffer,type CommercialPdfIntake} from './commercial-pdf-intake-tool.ts';
@@ -18,7 +19,8 @@ import type {PdfDigest} from './pdf-digest-protocol.ts';
 import {registerPdfIntakeLab,type PdfIntakeAdapter} from './pdf-reference-intake-lab.ts';
 import {registerPdfReference,registerPdfDigest,registerCommercialPdfReferenceInspection} from './pdf-reference-tool.ts';
 
-export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:LedgerReads,prepare?:CrmPrepare,pdfReference=false,pdfDigest?:PdfDigest,pdfIntake?:PdfIntakeAdapter,pdfPilot?:PilotIntake,pdfReceipt?:PdfReceiptReader,commercialPdf?:CommercialPdfIntake,commercialCapture?:CommercialPdfCaptureIntake){
+export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:LedgerReads,prepare?:CrmPrepare,pdfReference=false,pdfDigest?:PdfDigest,pdfIntake?:PdfIntakeAdapter,pdfPilot?:PilotIntake,pdfReceipt?:PdfReceiptReader,commercialPdf?:CommercialPdfIntake,commercialCapture?:CommercialPdfCaptureIntake,prepareReply?:CrmReplyPrepare){
+  if(prepareReply&&!prepare)throw Error('Reply requires existing preparation scope and broker');
   if(commercialCapture&&(!prepare||commercialPdf||pdfPilot||pdfDigest||pdfIntake))throw Error('Separate commercial capture mode required');
   if(commercialPdf&&(!prepare||pdfPilot||pdfDigest||pdfIntake))throw Error('Separate commercial preparation mode required');
   if(pdfPilot&&(pdfIntake||pdfDigest||!pdfReference))throw Error('Separate PDF pilot required');
@@ -40,6 +42,7 @@ export function makeStatusLab(policy:ResourcePolicy,reads?:MailboxReads,ledger?:
     if(reads)registerMailboxReads(mcp,reads);
     if(ledger)registerLedgerReads(mcp,ledger);
     if(prepare)registerCrmPrepare(mcp,write?{prepare}:{challenge:'Bearer resource_metadata="'+policy.metadataUrl+'", error="insufficient_scope", error_description="Authorize CRM draft preparation", scope="mail:read mail:prepare"'});
+    if(prepareReply)registerCrmReply(mcp,write?{prepareReply}:{challenge:'Bearer resource_metadata="'+policy.metadataUrl+'", error="insufficient_scope", scope="mail:read mail:prepare"'});
     return mcp;
   });
   const handler=makeHandler(false),writeHandler=prepare?makeHandler(true):undefined;

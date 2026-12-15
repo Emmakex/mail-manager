@@ -42,7 +42,7 @@ export class OwnerAttachmentApproval{
   #now(){const n=this.#clock();if(!Number.isSafeInteger(n)||n<0)throw deny();return n;}
   async #draft(b:CommercialPdfBinding,token:unknown){
     this.#owner(token);const d=await this.#read(b.draftId);this.#owner(token);
-    if(d.id!==b.draftId||d.digest!==b.draftDigest||b.expiresAt<=this.#now())throw deny();
+    if(d.thread||d.id!==b.draftId||d.digest!==b.draftDigest||b.expiresAt<=this.#now())throw deny();
     return d;
   }
   #pending(id:string,token:unknown){

@@ -56,7 +56,7 @@ export class OwnerDispatchPlans{
   async preview(id:string,token:unknown){
     const p=this.#get(id,token),d=await this.#read(p.manifest.id);
     if(this.#get(id,token)!==p||d.id!==p.manifest.id||d.digest!==p.manifest.digest)throw deny();
-    return {planId:id,expiresAt:p.expiresAt,manifest:p.manifest,from:d.from,to:d.to,subject:d.subject,body:d.body,
+    return {planId:id,expiresAt:p.expiresAt,manifest:p.manifest,from:d.from,to:d.to,subject:d.subject,body:d.body,...(d.thread?{thread:d.thread}:{}),
       csrf:this.#sessions.issue(token,{purpose:'mail-dispatch',planId:id,commitment:p.commitment},p.expiresAt)};
   }
   async dispatch(id:string,token:unknown,csrf:unknown){

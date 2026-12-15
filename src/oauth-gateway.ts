@@ -15,7 +15,7 @@ import {createPdfCommercialIntakeClient,createPdfCommercialCaptureClient} from '
 import {createPdfPilotIntakeClient} from './pdf-pilot-intake-socket.ts';
 import {createMailboxReadClient} from './mailbox-read-client.ts';
 import {createLedgerReadClient} from './ledger-read-client.ts';
-import {createCrmPrepareClient,CRM_PREPARE_SOCKET} from './crm-prepare-client.ts';
+import {createCrmPrepareClient,createCrmReplyClient,CRM_PREPARE_SOCKET} from './crm-prepare-client.ts';
 import {gatewayConfig,paths,authorizationMetadata,selectGatewayRoute,validGatewayForm,allowedIssuerRedirect} from './oauth-gateway-routing.ts';
 import {makeConnectionTrace,makeOAuthLifecycleAudit} from './oauth-connection-trace.ts';
 
@@ -91,6 +91,9 @@ export async function startMailGateway(dir:string,caPath:string,port=18082,prepa
   const reads=process.env.MAIL_OAUTH_READS==='1'?createMailboxReadClient():undefined;
   const ledger=process.env.MAIL_OAUTH_LEDGER_READS==='1'?createLedgerReadClient():undefined;
   const prepare=allowPrepare?createCrmPrepareClient(prepareSocket):undefined;
+  const replyFlag=process.env.MAIL_OAUTH_REPLY_PREPARE??'0';
+  if(!['0','1'].includes(replyFlag)||replyFlag==='1'&&!prepare)throw Error('Invalid reply preparation mode');
+  const prepareReply=replyFlag==='1'?createCrmReplyClient(prepareSocket):undefined;
   // Explicit reference-only opt-in. Never wire a digest client into this gateway.
   const pilotFlag=process.env.MAIL_OAUTH_PDF_PILOT??'0';
   if(pilotFlag!=='0'&&pilotFlag!=='1')throw Error('invalid PDF pilot flag');
@@ -105,7 +108,7 @@ export async function startMailGateway(dir:string,caPath:string,port=18082,prepa
   if(captureFlag!=='0'&&captureFlag!=='1'||captureFlag==='1'&&(!prepare||pilot||commercialPdf))throw Error('invalid commercial capture mode');
   const commercialCapture=captureFlag==='1'?createPdfCommercialCaptureClient():undefined;
   const referenceOnly=process.env.MAIL_OAUTH_PDF_REFERENCE==='1'||!!pilot;
-  const inner=makeStatusLab(policy,reads,ledger,prepare,referenceOnly,undefined,undefined,pilot,pdfReceipt,commercialPdf,commercialCapture),innerPort=await bind(inner,0);
+  const inner=makeStatusLab(policy,reads,ledger,prepare,referenceOnly,undefined,undefined,pilot,pdfReceipt,commercialPdf,commercialCapture,prepareReply),innerPort=await bind(inner,0);
   const trace=process.env.MAIL_OAUTH_AUDIT==='1'?makeOAuthLifecycleAudit(true):makeConnectionTrace(process.env.MAIL_OAUTH_TRACE==='1');
   let active=0;
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:16384},(req,res)=>{

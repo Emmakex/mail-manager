@@ -44,7 +44,7 @@ export async function executeOwnerDispatch(box:Outbox,raw:unknown,key:Buffer,tra
   let bytes:Buffer|undefined,presentation:Presentation|undefined;
   try{
     return await executeApproved(box,m.id,m.digest,{
-      enabled:true,
+      enabled:true,ownerReply:true,
       verify(){
         verifyOwnerDispatch(raw,key,clock());
         const manifest=reviewedSchema.parse(transport.readManifest(m.id));
