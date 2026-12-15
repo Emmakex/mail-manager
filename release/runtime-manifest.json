@@ -959,12 +959,12 @@
     },
     {
       "path": "package-lock.json",
-      "gitBlob": "fb6015f05184e717b90a48e9ef94aa59c951a7ef",
+      "gitBlob": "4096cb72d42cfa726ea112f3947b98dfbd0bf375",
       "mode": "100644"
     },
     {
       "path": "package.json",
-      "gitBlob": "0bac3b5612b13e57358428b636d4b4e1df0b2154",
+      "gitBlob": "24c48e80e1908ba636ea6ebd2303948dad9141de",
       "mode": "100644"
     },
     {
@@ -1534,5 +1534,14 @@
   "sessionLabCandidate": {
     "baseCommit": "217d0f09236e2a0126aa7612c22f33b64eb6c350",
     "purpose": "Disposable accelerated ordinary client session and revocation test; no production setting change"
+  },
+  "securityDependencyCandidate": {
+    "baseRelease": "v0.5.0",
+    "baseCommit": "677b2e5b1b16bc4312f3251eee014ffc6cef34b6",
+    "purpose": "Nodemailer security dependency candidate; no deployment or release publication",
+    "files": [
+      "package.json",
+      "package-lock.json"
+    ]
   }
 }
