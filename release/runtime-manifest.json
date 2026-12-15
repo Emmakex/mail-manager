@@ -724,7 +724,7 @@
     },
     {
       "path": "ops/owner-reviewed-dispatch-broker.py",
-      "gitBlob": "4f311653fbff9a728c0991ad98b99521603c262f",
+      "gitBlob": "952d47e97a7a36b73aa2f921ca70dd5565d25a29",
       "mode": "100644"
     },
     {
@@ -914,7 +914,7 @@
     },
     {
       "path": "ops/test_owner_approval_broker.py",
-      "gitBlob": "9476b9d7a307efcbd933822c71234396f5fdb52a",
+      "gitBlob": "aa10b7672cf105bbd667ad29ac7f291376205143",
       "mode": "100644"
     },
     {
@@ -1548,7 +1548,9 @@
     "baseCommit": "bc29489b0baad397828cef7d8a9caa0baaf8eb5e",
     "purpose": "Opt-in text-only direct reply to exact accepted first contact, preserving private approval; no deployment or release publication",
     "files": [
+      "ops/owner-reviewed-dispatch-broker.py",
       "ops/owner-reviewed-dispatch-worker.ts",
+      "ops/test_owner_approval_broker.py",
       "src/commercial-pdf-draft-reader.ts",
       "src/contact-preflight.ts",
       "src/crm-prepare-client.ts",
