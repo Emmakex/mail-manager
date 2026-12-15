@@ -4,7 +4,7 @@ import { createHash,randomUUID } from 'node:crypto';
 import { lstatSync,readFileSync } from 'node:fs';
 import * as z from 'zod/v4';
 export const replyIdSchema=z.string().regex(/^REP-[0-9]{4,12}$/);
-export const messageIdSchema=z.string().max(500).regex(/^<[A-Za-z0-9._%+=!#import {addressDomain,replyPrepareInputSchema,replySourceSchema,replyThreadSchema,replyHeaders,type ReplyThread} from './reply-contract.ts';'*^~-]{1,250}@[A-Za-z0-9.-]{1,240}>$/);
+export const messageIdSchema=z.string().max(500).regex(/^<[A-Za-z0-9._%+=!#$&'*^~-]{1,250}@[A-Za-z0-9.-]{1,240}>$/);
 const address=z.email().max(254).regex(/^[^\s,;<>]+$/);
 const uid=z.number().int().min(1).max(4294967295);
 const validity=z.string().regex(/^[1-9][0-9]{0,9}$/);
