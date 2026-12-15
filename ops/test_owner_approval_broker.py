@@ -52,4 +52,17 @@ class BrokerTests(unittest.TestCase):
             with self.subTest(frame=frame):
                 result,calls=self.run_frame(frame,os.getuid(),denied=True)
                 self.assertFalse(result["ok"]);self.assertEqual(calls,[])
+class ReplyDispatchFlagTests(unittest.TestCase):
+    def test_operator_flag_defaults_off_and_rejects_noncommercial(self):
+        spec=importlib.util.spec_from_file_location("dispatch_broker",Path(__file__).with_name("owner-reviewed-dispatch-broker.py"))
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        flag=module.reply_dispatch_flag
+        self.assertEqual(flag({}),"0")
+        self.assertEqual(flag({"MAIL_OWNER_REPLY_DISPATCH_ENABLED":"0"}),"0")
+        self.assertEqual(flag({"MAIL_OWNER_REPLY_DISPATCH_ENABLED":"1","MAIL_OWNER_DISPATCH_PROFILE":"commercial-reviewed"}),"1")
+        for env in ({"MAIL_OWNER_REPLY_DISPATCH_ENABLED":"1"},
+                    {"MAIL_OWNER_REPLY_DISPATCH_ENABLED":"1","MAIL_OWNER_DISPATCH_PROFILE":"internal-pilot"},
+                    {"MAIL_OWNER_REPLY_DISPATCH_ENABLED":"true","MAIL_OWNER_DISPATCH_PROFILE":"commercial-reviewed"}):
+            with self.assertRaises(ValueError):flag(env)
 if __name__=="__main__":unittest.main()
+
