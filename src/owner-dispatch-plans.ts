@@ -40,14 +40,14 @@ export class OwnerDispatchPlans{
     this.#require(token);
     if(!this.#recovery?.matches(id))return null;
     const p=this.#recovery.available(id);
-    return this.#offer(p.manifest,token,p.recoveryId,p.expiresAt);
+    return this.#offer(p.manifest,token,p.recoveryId,p.expiresAt,p.replyOnly);
   }
   async offer(raw:unknown,token:unknown){return this.#offer(raw,token);}
-  async #offer(raw:unknown,token:unknown,recoveryId?:string,recoveryExpiry?:number){
+  async #offer(raw:unknown,token:unknown,recoveryId?:string,recoveryExpiry?:number,replyOnly=false){
     const owner=this.#require(token),manifest=reviewedSchema.parse(raw),now=this.#clock();
     if(this.#busy||manifest.expiresAt<=now||manifest.expiresAt-now>3600000)throw deny();
     const d=await this.#read(manifest.id);
-    if(this.#require(token)!==owner||this.#busy||d.id!==manifest.id||d.digest!==manifest.digest||manifest.expiresAt<=this.#clock())throw deny();
+    if(this.#require(token)!==owner||this.#busy||d.id!==manifest.id||d.digest!==manifest.digest||manifest.expiresAt<=this.#clock()||replyOnly&&!d.thread)throw deny();
     // At most one active browser plan; replacement does not authorize either.
     if(recoveryId&&this.#recovery?.available(manifest.id).recoveryId!==recoveryId)throw deny();
     const plan={id:randomBytes(32).toString('hex'),owner,manifest,commitment:dispatchCommitment(manifest),expiresAt:Math.min(manifest.expiresAt,this.#clock()+300000,recoveryExpiry??Infinity),recoveryId};

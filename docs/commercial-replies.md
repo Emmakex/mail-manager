@@ -95,3 +95,24 @@ uncertain reply, and revert service revisions only after verifying
 the preserved ledger. Do not delete the reply ledger or reset an
 uncertain claim. This candidate is not a production deployment,
 a release, or a new credential/permission grant.
+
+## Narrow recovery of a consumed text reply approval
+
+A disabled reply dispatch gate may reject a final confirmation before the durable
+commercial dispatch reservation. A prepared receipt alone does not establish that
+no attempt was reserved. Before provisioning a recovery permit, the operator must
+reconcile the exact reply UUID/digest, receipt prepared with null message ID, zero
+owner_commercial_dispatch_attempts, zero prior recovery consumptions, exactly one
+consumed text decision, matching root manifest with no PDF, and valid unextended
+expiry. Fail closed if any evidence is missing, expired, changed, or uncertain.
+Use the existing private systemd credential dispatch-recovery.json, with purpose
+owner-text-reply-recovery-v1, a unique random recoveryId, the exact existing
+manifest and expiresAt no later than its original expiry. Enable only after
+separate operator review and a consistent backup. No credential or actual draft
+belongs in source control. The authenticated portal rechecks the consumed decision
+and immutable reply, then requires a fresh CSRF-bound final confirmation. Recovery
+is consumed before invoking transport, with the original commercial reservation
+and claim protections unchanged. Never reset a consumed recovery or dispatch
+attempt, extend an expired approval, or automatically submit. Restore the recovery
+flag to off after reconciliation. No recovery for non-reply text or attachments
+through this new purpose; the existing PDF recovery remains unchanged.
