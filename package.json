@@ -11,12 +11,13 @@
     "start": "node src/index.ts",
     "test": "node --test test/*.test.ts",
     "check": "tsc --noEmit",
-    "start:http": "node src/http.ts"
+    "start:http": "node src/http.ts",
+    "audit:security": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.0.0",
     "imapflow": "^1.0.0",
-    "nodemailer": "10.6.3",
+    "nodemailer": "10.6.7",
     "zod": "^4.0.0",
     "@modelcontextprotocol/node": "^2.0.0"
   },
