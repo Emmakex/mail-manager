@@ -44,6 +44,7 @@ export function publishRootAttachmentApproval(plans:DatabaseSync,ledger:Database
   if(process.getuid?.()!==0||plans===ledger)throw deny();
   const dir=checkReviewDirectory(),{request,binding,expiresAt}=readAttachmentApproval(plans,raw);
   const draft=readReviewableDraft(ledger,request.draftId);
+  if(draft.thread)throw deny();
   if(draft.digest!==request.digest)throw deny();
   const staged=readStagedCommercialPdf(COMMERCIAL_PDF_STAGE,storageUid,binding,draft);
   try{

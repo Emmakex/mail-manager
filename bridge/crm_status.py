@@ -336,7 +336,7 @@ def call_readonly(token, operation, args):
     # Existing read interface stays strictly read-only.
     return call_mcp(token, operation, args, allow_prepare=False)
 
-def call_mcp(token, operation, args, allow_prepare=False):
+def call_mcp(token, operation, args, allow_prepare=False, allow_reply=False):
     if not ((operation == "mail_list_groups" and args == {}) or
             (operation == "mail_list_messages" and isinstance(args, dict)
              and set(args) == {"brand", "limit"} and isinstance(args["brand"], str)
@@ -350,7 +350,13 @@ def call_mcp(token, operation, args, allow_prepare=False):
             or (allow_prepare is True and operation == "mail_prepare_draft" and isinstance(args,dict)
                 and set(args)=={"brand","leadId","to","subject","body","basis","evidenceUrl"}
                 and isinstance(args["brand"],str) and args["brand"] in DEDICATED
-                and all(isinstance(v,str) for v in args.values()))):
+                and all(isinstance(v,str) for v in args.values()))
+            or (allow_reply is True and operation == "mail_prepare_reply" and isinstance(args,dict)
+                and set(args)=={"brand","replyId","leadId","originalId","uid","uidValidity","expectedMessageId","expectedFrom","subject","body","basis"}
+                and isinstance(args["brand"],str) and args["brand"] in DEDICATED
+                and matches(r"REP-[0-9]{4,12}",args["replyId"]) and matches(r"LEAD-[0-9]{4,12}",args["leadId"])
+                and matches(UUID,args["originalId"]) and valid_uid(args["uid"])
+                and all(isinstance(v,str) for k,v in args.items() if k!="uid"))):
         raise ValueError("Operation not allowed")
     return _call_transport(MCP_URL, token, operation, args)
 

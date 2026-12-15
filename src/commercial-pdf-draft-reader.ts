@@ -10,7 +10,7 @@ export function restrictStorageDraftReader(raw:unknown,read:OwnerDraftReader,clo
   return async id=>{
     check();if(id!==permit.draftId)throw Error('Storage draft unavailable');
     const d=await read(id);check();
-    if(d.id!==permit.draftId||d.digest!==permit.draftDigest)throw Error('Storage draft unavailable');
+    if(d.thread||d.id!==permit.draftId||d.digest!==permit.draftDigest)throw Error('Storage draft unavailable');
     return d;
   };
 }

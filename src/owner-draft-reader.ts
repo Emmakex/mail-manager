@@ -4,11 +4,11 @@ import {createServer,request} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {lstatSync} from 'node:fs';
 import * as z from 'zod/v4';
-import {draftSchema,digest,type Draft} from './outbox.ts';
+import {persistedDraftPayloadSchema,digest,type Draft} from './outbox.ts';
 import {readReviewableDraft,type OwnerDraftReader} from './owner-review-plans.ts';
 export const OWNER_DRAFT_SOCKET='/run/mail-owner-draft.sock';
 const LIMIT=131072,HOST='owner-draft.local';
-const draftResponse=draftSchema.extend({id:z.uuid(),from:z.email(),digest:z.string().regex(/^[a-f0-9]{64}$/),createdAt:z.number().int().nonnegative()}).strict();
+const draftResponse=persistedDraftPayloadSchema.extend({id:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/),createdAt:z.number().int().nonnegative()}).strict();
 export function parseOwnerDraft(raw:unknown,id:string):Draft{
   const {id:actual,digest:hash,createdAt,...payload}=draftResponse.parse(raw);
   if(actual!==id||digest(payload)!==hash)throw Error('Draft unavailable');

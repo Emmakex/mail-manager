@@ -27,6 +27,7 @@ async function main(){
       const profile=parseDispatchProfile(process.env);
       const grant=verifyOwnerDispatch(raw,key);
       const draft=box.draft(grant.manifest.id);
+      if(draft.thread&&(profile.kind!=='commercial-reviewed'||process.env.MAIL_OWNER_REPLY_DISPATCH_ENABLED!=='1'||grant.manifest.attachment))throw deny();
       const account=selectMailbox(config,draft.brand);
       assertDispatchProfile(profile,draft,grant.manifest,account.mailbox.address,Object.values(config.mailboxes).map(m=>m.address));
       const receipt=await executeOwnerDispatch(box,raw,key,{

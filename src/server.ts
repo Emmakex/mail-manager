@@ -3,7 +3,8 @@ import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { loadConfig,listGroups,selectMailbox,resolveBrand } from './config.ts';
 import { probe } from './probe.ts';
-import { listMessages,readMessage } from './inbox.ts';
+import { listMessages,readMessage,readReplyEnvelope } from './inbox.ts';
+import {replyPrepareInputSchema} from './outbox.ts';
 import { Outbox,draftSchema,readOwnerApproval,executeApproved } from './outbox.ts';
 import { sendOne } from './send.ts';
 import { readReviewedPresentation } from './reviewed-send.ts';
@@ -48,6 +49,23 @@ export function createServer(profile:'local'|'remote'='local') {
     let box:Outbox|undefined;
     try{const account=selectMailbox(config,input.brand);box=openOutbox();return reply(box.prepare(input,account.mailbox.address));}
     catch{return failure();}finally{box?.close();}
+  });
+  // Private bridge only; public OAuth receives an opaque CRM reference.
+  if(profile==='remote'&&process.env.MAIL_MANAGER_REPLY_PREPARE_ENABLED==='1')server.registerTool('mail_prepare_reply',{
+    description:'Restricted CRM bridge: prepare one text reply to an exact accepted first contact and re-read IMAP envelope. No approval or send.',inputSchema:replyPrepareInputSchema,
+    annotations:{readOnlyHint:false,idempotentHint:false,openWorldHint:false}
+  },async input=>{
+    let box:Outbox|undefined;
+    try{
+      const a=selectMailbox(config,input.brand);
+      if(active.has(a.group)||Object.values(config.mailboxes).some(m=>m.address.toLowerCase()===input.expectedFrom.toLowerCase()))return failure();
+      active.add(a.group);
+      try{
+        const source=await readReplyEnvelope(a.mailbox,a.password,input.uid,input.uidValidity);
+        box=openOutbox();
+        return reply(box.prepareReply(input,a.mailbox.address,source));
+      }finally{active.delete(a.group);}
+    }catch{return failure();}finally{box?.close();}
   });
   server.registerTool('mail_get_receipt',{description:'Read the persistent submission state; SMTP acceptance is not delivery confirmation. Never automatically retry uncertain or sending states.',inputSchema:z.strictObject({id:z.uuid()}),annotations:{readOnlyHint:true}},async({id})=>{
     let box:Outbox|undefined;

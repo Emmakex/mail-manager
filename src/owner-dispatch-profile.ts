@@ -2,7 +2,7 @@
 // Operator-selected profiles; never sourced from a browser form or MCP call.
 import * as z from 'zod/v4';
 import {dedicatedGroups,type DedicatedGroup} from './config.ts';
-import {suppressionKey,type Draft,type Outbox} from './outbox.ts';
+import {suppressionKey,lookupDraftRow,type Draft,type Outbox} from './outbox.ts';
 import {reviewedSchema,type ReviewedApproval} from './reviewed-send.ts';
 import {dispatchCommitment} from './owner-reviewed-dispatch.ts';
 const deny=()=>Error('Dispatch profile denied; reconcile before another decision.');
@@ -25,7 +25,7 @@ export function assertDispatchProfile(profile:DispatchProfile,draft:Draft,raw:un
   const manifest=reviewedSchema.parse(raw);
   if(manifest.id!==draft.id||manifest.digest!==draft.digest||draft.from!==configuredSender)throw deny();
   if(profile.kind==='internal-pilot'){
-    if(draft.id!==profile.id||draft.digest!==profile.digest||draft.to!==configuredSender)throw deny();
+    if(draft.thread||draft.id!==profile.id||draft.digest!==profile.digest||draft.to!==configuredSender)throw deny();
     return;
   }
   if(!profile.brands.includes(draft.brand)||ownAddresses.some(a=>a.toLowerCase()===draft.to.toLowerCase())||
@@ -38,6 +38,8 @@ export function reserveCommercialDispatch(box:Outbox,draft:Draft,manifest:Review
   const m=reviewedSchema.parse(manifest);
   if(m.id!==draft.id||m.digest!==draft.digest||!Number.isSafeInteger(now)||now<0||m.expiresAt<=now)throw deny();
   box.db.exec("CREATE TABLE IF NOT EXISTS owner_commercial_dispatch_attempts(draft_id TEXT PRIMARY KEY,manifest_commitment TEXT NOT NULL,consumed_at INTEGER NOT NULL) STRICT;");
-  const result=box.db.prepare("INSERT INTO owner_commercial_dispatch_attempts SELECT id,?,? FROM drafts WHERE id=? AND digest=? AND status='prepared' AND message_id IS NULL AND NOT EXISTS (SELECT 1 FROM suppression WHERE recipient_hash=?) ON CONFLICT DO NOTHING").run(dispatchCommitment(m),now,draft.id,draft.digest,suppressionKey(draft.to));
+  box.assertAllowed(draft);
+  const {table}=lookupDraftRow(box.db,draft.id);
+  const result=box.db.prepare("INSERT INTO owner_commercial_dispatch_attempts SELECT id,?,? FROM "+table+" WHERE id=? AND digest=? AND status='prepared' AND message_id IS NULL AND NOT EXISTS (SELECT 1 FROM suppression WHERE recipient_hash=?) ON CONFLICT DO NOTHING").run(dispatchCommitment(m),now,draft.id,draft.digest,suppressionKey(draft.to));
   if(result.changes!==1)throw deny();
 }

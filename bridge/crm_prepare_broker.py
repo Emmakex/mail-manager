@@ -38,13 +38,17 @@ def reply(conn,data):
     if not 0<len(payload)<=LIMIT:raise ValueError("Response limit")
     conn.sendall(struct.pack("!I",len(payload))+payload)
 
-def handle(conn,prepare,expected_uid,lock=execution_lock):
+def handle(conn,prepare,expected_uid,lock=execution_lock,allow_reply=False):
     conn.settimeout(3)
     try:
         _,uid,_=struct.unpack("3i",conn.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
         if uid!=expected_uid:raise ValueError("Peer denied")
         value=receive(conn)
-        _ref(value)
+        if isinstance(value,dict) and 'reply' in value:
+            if allow_reply is not True:raise ValueError('Reply disabled')
+            from crm_reply_prepare import reference as reply_ref
+            reply_ref(value)
+        else:_ref(value)
         with lock():
             result=prepare(value)
         reply(conn,{"ok":True,"result":result})
@@ -89,6 +93,14 @@ def prepare_live(value):
         def commercial_read():
             return (request("GET","A1:U1000",tab="'Outreach Center'",params={"valueRenderOption":"FORMULA"}).get("values",[]),
                     request("GET","A1:Q1000",tab="'Clientes potenciales'",params={"valueRenderOption":"FORMULA"}).get("values",[]))
+        if isinstance(value,dict) and "reply" in value:
+            if os.environ.get("MAIL_CRM_REPLY_PREPARE_ENABLED")!="1":
+                raise ValueError("Reply disabled")
+            from crm_reply_prepare import prepare_reply_reference, REPLY_TAB, REPLY_RANGE
+            return prepare_reply_reference(value,read,write,commercial_read,
+                lambda:request("GET",REPLY_RANGE,tab=REPLY_TAB,params={"valueRenderOption":"FORMULA"}).get("values",[]),
+                lambda args:call_mcp(token,"mail_prepare_reply",args,allow_reply=True),
+                lambda ident:call_readonly(token,"mail_get_receipt",{"id":ident}))
         return prepare_reference(value,read,write,commercial_read,
             lambda args:call_mcp(token,"mail_prepare_draft",args,allow_prepare=True),
             lambda args:call_readonly(token,"mail_check_contact",args),
@@ -103,7 +115,8 @@ def main():
     try:
         with socket.socket(fileno=os.dup(0)) as conn:
             if conn.family!=socket.AF_UNIX:raise ValueError("Unix socket required")
-            handle(conn,prepare_live,pwd.getpwnam("mail-manager-oauth").pw_uid)
+            handle(conn,prepare_live,pwd.getpwnam("mail-manager-oauth").pw_uid,
+                   allow_reply=os.environ.get("MAIL_CRM_REPLY_PREPARE_ENABLED")=="1")
     finally:signal.alarm(0)
 
 if __name__=="__main__":

@@ -26,6 +26,7 @@ export function htmlBody(body:string){
 }
 export function approvedPresentation(raw:unknown,draft:Draft,readPdf:()=>Buffer,now=Date.now()):Presentation{
   const a=reviewedSchema.parse(raw);
+  if(draft.thread&&a.attachment)throw Error('Reply attachments unavailable');
   checkApproval({id:a.id,digest:a.digest,expiresAt:a.expiresAt},draft.id,draft.digest,now);
   const html=htmlBody(draft.body);
   return a.attachment?{html,attachment:validatePdf(readPdf(),a.attachment)}:{html};

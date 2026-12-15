@@ -5,7 +5,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import * as z from 'zod/v4';
-import {validateDraft,suppressionKey,type Draft} from './outbox.ts';
+import {validateDraft,lookupDraftRow,assertDraftAllowed,type Draft} from './outbox.ts';
 import {htmlBody,reviewedSchema,type ReviewedApproval} from './reviewed-send.ts';
 
 const hex=z.string().regex(/^[a-f0-9]{64}$/);
@@ -18,10 +18,10 @@ const invalid=()=>Error('Review unavailable, expired or changed');
 
 export function readReviewableDraft(db:DatabaseSync,id:string):Draft{
   z.uuid().parse(id);
-  const row=db.prepare('SELECT * FROM drafts WHERE id=?').get(id);
-  if(!row||row.status!=='prepared'||row.message_id!==null)throw invalid();
-  const draft=validateDraft(row as Parameters<typeof validateDraft>[0]);
-  if(db.prepare('SELECT 1 FROM suppression WHERE recipient_hash=?').get(suppressionKey(draft.to)))throw invalid();
+  const {row}=lookupDraftRow(db,id);
+  if(row.status!=='prepared'||row.message_id!==null)throw invalid();
+  const draft=validateDraft(row);
+  assertDraftAllowed(db,draft);
   return draft;
 }
 
@@ -59,7 +59,7 @@ class ReviewPlanStore{
     return {planId:row.id,expiresAt:row.expires_at,draftId:draft.id,digest:draft.digest,
       brand:draft.brand,leadId:draft.leadId,from:draft.from,to:draft.to,subject:draft.subject,
       body:draft.body,basis:draft.basis,evidenceUrl:draft.evidenceUrl,html:htmlBody(draft.body),
-      format:'html-v1' as const,attachment:null};
+      ...(draft.thread?{thread:draft.thread}:{}),format:'html-v1' as const,attachment:null};
   }
   decide(raw:unknown,ownerSession:string,draft:Draft,now:number):
     {state:'rejected'}|{state:'consumed';manifest:ReviewedApproval}{
