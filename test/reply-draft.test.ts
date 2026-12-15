@@ -93,3 +93,46 @@ test('thread changes invalidate the immutable digest',async()=>{
     assert.throws(()=>box.draft(r.id));
   }finally{box.close();}
 });
+
+test('root-pinned text reply recovery preserves consumed approval, expiry and fresh private confirmation',async()=>{
+  const {OwnerDispatchRecovery}=await import('../src/owner-dispatch-recovery.ts');
+  const {OwnerDispatchPlans}=await import('../src/owner-dispatch-plans.ts');
+  const {OwnerSessions}=await import('../src/owner-review-session.ts');
+  const box=new Outbox(':memory:'),db=new DatabaseSync(':memory:'),now=100000;
+  const sessions=new OwnerSessions(async()=>true,()=>now),token=await sessions.login('f'.repeat(64));
+  assert.ok(token);
+  const key=Buffer.alloc(32,9);
+  let calls=0;
+  try{
+    const f=await fixture(box),r=box.prepareReply(f.input,from,f.source),d=box.draft(r.id);
+    const review=new OwnerReviewPlans(db,box.db),p=review.begin(r.id,token,now-2);
+    const decision=review.decide({planId:p.planId,draftId:r.id,digest:r.digest,decision:'approve'},token,now-1);
+    if(decision.state!=='consumed')throw Error('missing manifest');
+    const m=decision.manifest,permit={purpose:'owner-text-reply-recovery-v1',recoveryId:'b'.repeat(64),manifest:m,expiresAt:now+60000};
+    const makeRecovery=()=>new OwnerDispatchRecovery(db,permit,()=>now);
+    assert.throws(()=>new OwnerDispatchRecovery(db,{...permit,purpose:'owner-dispatch-recovery-v1'},()=>now));
+    assert.throws(()=>new OwnerDispatchRecovery(db,{...permit,expiresAt:m.expiresAt+1},()=>now));
+    assert.throws(()=>new OwnerDispatchRecovery(db,{...permit,manifest:{...m,expiresAt:m.expiresAt+1}},()=>now).available(r.id));
+    assert.throws(()=>new OwnerDispatchRecovery(db,{...permit,manifest:{...m,digest:'0'.repeat(64)}},()=>now).available(r.id));
+    assert.throws(()=>new OwnerDispatchRecovery(db,permit,()=>m.expiresAt).available(r.id));
+    const make=(draft=d)=>new OwnerDispatchPlans(sessions,async()=>draft,async()=>{calls++;throw Error('synthetic preclaim failure');},key,()=>now,makeRecovery());
+    const notReply=make({...d,thread:undefined});
+    try{await assert.rejects(notReply.recover(r.id,token));}finally{notReply.close();}
+    const dispatch=make();
+    try{
+      const offer=await dispatch.recover(r.id,token);assert.ok(offer);
+      const preview=await dispatch.preview(offer.planId,token);
+      assert.equal(preview.thread?.incomingMessageId,f.input.expectedMessageId);
+      assert.equal(preview.manifest.expiresAt,m.expiresAt);
+      assert.equal(calls,0);
+      await assert.rejects(dispatch.dispatch(offer.planId,token,'0'.repeat(64)));
+      assert.equal(calls,0);
+      await assert.rejects(dispatch.dispatch(offer.planId,token,preview.csrf));
+      assert.equal(calls,1);
+      assert.equal(box.receipt(r.id).status,'prepared');
+      assert.equal(db.prepare("SELECT state FROM owner_review_plans WHERE id=?").get(p.planId)?.state,'consumed');
+      const restarted=make();
+      try{await assert.rejects(restarted.recover(r.id,token));assert.equal(calls,1);}finally{restarted.close();}
+    }finally{dispatch.close();}
+  }finally{db.close();box.close();}
+});

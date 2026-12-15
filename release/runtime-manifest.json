@@ -1279,7 +1279,7 @@
     },
     {
       "path": "src/owner-dispatch-plans.ts",
-      "gitBlob": "92202d632ce7a4f68bb7ae5d9c8997c0246768bf",
+      "gitBlob": "d67e6e018a05beca82094a0ae83b00c87b8a64ee",
       "mode": "100644"
     },
     {
@@ -1289,7 +1289,7 @@
     },
     {
       "path": "src/owner-dispatch-recovery.ts",
-      "gitBlob": "70a2acbfd1032d61c4753bfd2d633c938720dbea",
+      "gitBlob": "1890acc6a62295adcf501f431fb9e0acd3275759",
       "mode": "100644"
     },
     {
@@ -1571,6 +1571,15 @@
       "src/reviewed-send.ts",
       "src/send.ts",
       "src/server.ts"
+    ]
+  },
+  "textReplyRecoveryCandidate": {
+    "baseCommit": "7a5c03a2ce2f3a97383af67a7da79b86c5afae71",
+    "purpose": "Root-pinned one-time recovery of unexpired consumed direct text reply approval, with fresh private final confirmation; no deployment or dispatch authorization",
+    "files": [
+      "src/owner-dispatch-recovery.ts",
+      "src/owner-dispatch-plans.ts",
+      "test/reply-draft.test.ts"
     ]
   }
 }
