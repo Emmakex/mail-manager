@@ -4,7 +4,7 @@ import * as z from 'zod/v4';
 import { loadConfig,listGroups,selectMailbox,resolveBrand } from './config.ts';
 import { probe } from './probe.ts';
 import { listMessages,readMessage,readReplyEnvelope } from './inbox.ts';
-import {replyPrepareInputSchema} from './reply-contract.ts';
+import {replyPrepareInputSchema} from './outbox.ts';
 import { Outbox,draftSchema,readOwnerApproval,executeApproved } from './outbox.ts';
 import { sendOne } from './send.ts';
 import { readReviewedPresentation } from './reviewed-send.ts';

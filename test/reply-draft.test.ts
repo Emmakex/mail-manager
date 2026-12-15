@@ -8,7 +8,7 @@ import {OwnerReviewPlans} from '../src/owner-review-plans.ts';
 import {parseOwnerDraft} from '../src/owner-draft-reader.ts';
 import {executeOwnerDispatch,signOwnerDispatch} from '../src/owner-reviewed-dispatch.ts';
 import {reserveCommercialDispatch} from '../src/owner-dispatch-profile.ts';
-import {replyReferenceSchema} from '../src/reply-contract.ts';
+import {replyReferenceSchema} from '../src/crm-prepare-tool.ts';
 import {approvedPresentation} from '../src/reviewed-send.ts';
 
 const first={brand:'kairoseth' as const,leadId:'LEAD-9999',to:'team@partner.invalid',subject:'Partner proposal',body:'Synthetic first contact',basis:'Explicit test invitation',evidenceUrl:'https://partner.invalid/collaboration'};

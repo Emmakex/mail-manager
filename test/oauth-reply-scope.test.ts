@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import type {AddressInfo} from 'node:net';
 import {createResourcePolicy} from '../src/oauth-resource.ts';
 import {makeStatusLab} from '../src/oauth-status-lab.ts';
-import type {ReplyReference} from '../src/reply-contract.ts';
+import type {ReplyReference} from '../src/crm-prepare-tool.ts';
 const cfg={resource:'https://mail.example.invalid/mcp/mail-manager',issuer:'https://mail.example.invalid/realms/mail-manager',subject:'fixture-owner',clientId:'mail-manager-chatgpt'};
 const claims={active:true,iss:cfg.issuer,sub:cfg.subject,client_id:cfg.clientId,aud:cfg.resource,exp:Math.floor(Date.now()/1000)+3600};
 test('reply tool opt-in, read scope cannot reserve, write scope cannot inject raw body, headers or send',async()=>{

@@ -8,7 +8,6 @@ import struct
 import stat
 from crm_execution_lock import execution_lock
 from crm_prepare_request import prepare_reference, _ref
-from crm_reply_prepare import prepare_reply_reference, reference as reply_ref, REPLY_TAB, REPLY_RANGE
 
 LIMIT=4096
 DEADLINE=45
@@ -47,6 +46,7 @@ def handle(conn,prepare,expected_uid,lock=execution_lock,allow_reply=False):
         value=receive(conn)
         if isinstance(value,dict) and 'reply' in value:
             if allow_reply is not True:raise ValueError('Reply disabled')
+            from crm_reply_prepare import reference as reply_ref
             reply_ref(value)
         else:_ref(value)
         with lock():
@@ -96,6 +96,7 @@ def prepare_live(value):
         if isinstance(value,dict) and "reply" in value:
             if os.environ.get("MAIL_CRM_REPLY_PREPARE_ENABLED")!="1":
                 raise ValueError("Reply disabled")
+            from crm_reply_prepare import prepare_reply_reference, REPLY_TAB, REPLY_RANGE
             return prepare_reply_reference(value,read,write,commercial_read,
                 lambda:request("GET",REPLY_RANGE,tab=REPLY_TAB,params={"valueRenderOption":"FORMULA"}).get("values",[]),
                 lambda args:call_mcp(token,"mail_prepare_reply",args,allow_reply=True),

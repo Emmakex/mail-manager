@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import {createConnection} from 'node:net';
 import {crmPrepareSchema,type CrmPrepare} from './crm-prepare-tool.ts';
-import {replyReferenceSchema} from './reply-contract.ts';
-import type {CrmReplyPrepare} from './crm-reply-tool.ts';
+import {replyReferenceSchema,type CrmReplyPrepare} from './crm-prepare-tool.ts';
 export const CRM_PREPARE_SOCKET='/run/mail-crm-prepare.sock';
 const LIMIT=4096;
 export function createCrmPrepareClient(socketPath=CRM_PREPARE_SOCKET):CrmPrepare{

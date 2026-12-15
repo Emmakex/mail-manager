@@ -4,7 +4,7 @@ import type { SendMailOptions } from 'nodemailer';
 import type { Mailbox } from './config.ts';
 import type { Draft } from './outbox.ts';
 import type { Presentation } from './reviewed-send.ts';
-import {replyHeaders} from './reply-contract.ts';
+import {replyHeaders} from './outbox.ts';
 
 // Construct the exact MIME options without opening a network connection.
 export function buildMail(draft:Draft,messageId:string,presentation?:Presentation):SendMailOptions{

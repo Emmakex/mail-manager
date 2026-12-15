@@ -1109,17 +1109,12 @@
     },
     {
       "path": "src/crm-prepare-client.ts",
-      "gitBlob": "45d79f25e94618fc5a373bfdf8810c85f39a3915",
+      "gitBlob": "63e5be39182ff24f6a4fc9ad6bfaa5ca27232a2e",
       "mode": "100644"
     },
     {
       "path": "src/crm-prepare-tool.ts",
-      "gitBlob": "6fc756db34c25327f0061f75f835a8bce79ff632",
-      "mode": "100644"
-    },
-    {
-      "path": "src/crm-reply-tool.ts",
-      "gitBlob": "7350512e538472e74f8724bf74ac93dc46efe9fa",
+      "gitBlob": "a2f05d981d81eccbd9c3d2d579ddfbea2bea288c",
       "mode": "100644"
     },
     {
@@ -1239,12 +1234,12 @@
     },
     {
       "path": "src/oauth-status-lab.ts",
-      "gitBlob": "61a915f786f84860a4fdb2d76c5876572e22e21f",
+      "gitBlob": "e2befe07f14c5cc526bcc46577aff5886aa4b508",
       "mode": "100644"
     },
     {
       "path": "src/outbox.ts",
-      "gitBlob": "eca3bb7d20d031456fa34a3826d1a96ebed9947f",
+      "gitBlob": "9625a47806c9307bafb12513e9f777dd2e7c607f",
       "mode": "100644"
     },
     {
@@ -1483,23 +1478,18 @@
       "mode": "100644"
     },
     {
-      "path": "src/reply-contract.ts",
-      "gitBlob": "1e8560ae24bfb30c121116ed69b7a800b175cbca",
-      "mode": "100644"
-    },
-    {
       "path": "src/reviewed-send.ts",
       "gitBlob": "44eb946b1d8a5128e89addd65a90aabe7ac8ff66",
       "mode": "100644"
     },
     {
       "path": "src/send.ts",
-      "gitBlob": "7a57af502150b3a54997f33d30a0041b03a79964",
+      "gitBlob": "2913c8f24f11a78c8b82d8478ee63d49c7c8e2ba",
       "mode": "100644"
     },
     {
       "path": "src/server.ts",
-      "gitBlob": "27a3f14de5fd52aeba182710b4e12e9505743142",
+      "gitBlob": "2a061244344696d9d2ee1ba0239cd3a124c7a0eb",
       "mode": "100644"
     }
   ],
@@ -1562,7 +1552,7 @@
       "src/commercial-pdf-draft-reader.ts",
       "src/contact-preflight.ts",
       "src/crm-prepare-client.ts",
-      "src/crm-reply-tool.ts",
+      "src/crm-prepare-tool.ts",
       "src/inbox.ts",
       "src/ledger-read-query.ts",
       "src/oauth-gateway.ts",
@@ -1576,7 +1566,6 @@
       "src/owner-review-plans.ts",
       "src/owner-review-ui.ts",
       "src/owner-reviewed-dispatch.ts",
-      "src/reply-contract.ts",
       "src/reviewed-send.ts",
       "src/send.ts",
       "src/server.ts"

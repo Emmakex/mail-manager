@@ -8,7 +8,7 @@ import type {ResourcePolicy} from './oauth-resource.ts';
 import {registerMailboxReads,type MailboxReads} from './mailbox-read-tools.ts';
 import {registerLedgerReads,type LedgerReads} from './ledger-read-tools.ts';
 import {registerCrmPrepare,type CrmPrepare} from './crm-prepare-tool.ts';
-import {registerCrmReply,type CrmReplyPrepare} from './crm-reply-tool.ts';
+import {registerCrmReply,type CrmReplyPrepare} from './crm-prepare-tool.ts';
 
 import {registerCommercialPdfCapture,type CommercialPdfCaptureIntake} from './commercial-pdf-capture-tool.ts';
 import {registerCommercialPdfOffer,type CommercialPdfIntake} from './commercial-pdf-intake-tool.ts';
