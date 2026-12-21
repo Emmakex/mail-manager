@@ -959,12 +959,12 @@
     },
     {
       "path": "package-lock.json",
-      "gitBlob": "4096cb72d42cfa726ea112f3947b98dfbd0bf375",
+      "gitBlob": "2d20a5e7c1c0640cf559d0c6633e77e6dedcc034",
       "mode": "100644"
     },
     {
       "path": "package.json",
-      "gitBlob": "24c48e80e1908ba636ea6ebd2303948dad9141de",
+      "gitBlob": "2ead55b299ebe0e8b91c0095b61f58d290b30249",
       "mode": "100644"
     },
     {
@@ -1580,6 +1580,15 @@
       "src/owner-dispatch-recovery.ts",
       "src/owner-dispatch-plans.ts",
       "test/reply-draft.test.ts"
+    ]
+  },
+  "securityDependencyCandidate20261221": {
+    "baseRelease": "v0.5.0",
+    "baseCommit": "4398baad7adf8f23e683aa1ade52cceb7dc3aec2",
+    "purpose": "Nodemailer 10.6.9 security dependency candidate; no deployment or release publication",
+    "files": [
+      "package.json",
+      "package-lock.json"
     ]
   }
 }
